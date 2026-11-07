@@ -1,0 +1,36 @@
+# Workspace root. Holds no code: shared tooling config + the single uv.lock.
+[project]
+name = "archimap"
+version = "0.0.0"
+requires-python = ">=3.13,<3.14"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/sitekit", "services/api", "services/worker"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# tests: asserts and fake credentials are expected
+"**/tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sitekit", "api", "worker"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages/sitekit/tests", "services/api/tests", "services/worker/tests"]
+addopts = "--import-mode=importlib -q"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.0",
+    "pytest>=9.2.0",
+    "ruff==0.17.4",
+]

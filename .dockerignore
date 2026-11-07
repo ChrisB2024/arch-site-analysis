@@ -1,0 +1,11 @@
+# Keep secrets, local envs and unrelated trees out of every build context.
+.env
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+node_modules
+apps
+docs
+snapshots

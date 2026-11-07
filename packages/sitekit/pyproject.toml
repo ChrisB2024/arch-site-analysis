@@ -1,0 +1,13 @@
+[project]
+name = "sitekit"
+version = "0.1.0"
+description = "Site analysis pipeline: polygon in, CAD files and diagrams out (spec §8)."
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[project.scripts]
+sitekit = "sitekit.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"

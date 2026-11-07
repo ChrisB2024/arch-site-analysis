@@ -1,0 +1,19 @@
+[project]
+name = "archimap-worker"
+version = "0.1.0"
+description = "ARQ worker: runs the pipeline, plus reaper and expiry cron (spec §4.1, M9, M11)."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "arq>=0.28",
+    "sitekit",
+]
+
+[tool.uv.build-backend]
+module-name = "worker"
+
+[tool.uv.sources]
+sitekit = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"

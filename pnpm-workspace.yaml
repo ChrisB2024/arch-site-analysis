@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+
+# Install scripts: pnpm blocks them unless a package is set to true here.
+allowBuilds:
+  sharp: false
+  unrs-resolver: false

@@ -1,0 +1,13 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f4f4f2;
+}
+
+.app,
+.site-map {
+  width: 100%;
+  height: 100dvh;
+}
