@@ -121,6 +121,7 @@ Rules the code must never break. Each has at least one test in §12.
   - Remote data and our own exports are untrusted text: names are escaped before entering SVG/DXF/PDF.
   - Fetch URLs come only from the pinned manifest.
 - **S9 Dependencies** are pinned with lockfiles and audited in CI.
+- **S10 No personal data from tax records.** Parcel snapshots request only an allowlist of fields. Owner names, owner mailing addresses and deed references are never requested or written, and are filtered again even if a server returns them.
 
 ---
 
@@ -182,7 +183,8 @@ Rules:
 ### 5.1 CLI (Phase 1)
 
 ```
-sitekit snapshot build --region essex-hudson --version 2026.11 --out ./snapshots
+sitekit snapshot build --region area.geojson --name golden-washington-park --version 2026.11 --out <new dir>
+sitekit snapshot verify <dir>
 sitekit run --boundary area.geojson [--site lot.geojson] \
             --formats dxf,3dm --unit ft --snapshot ./snapshots/2026.11 --out ./out
 ```
@@ -382,26 +384,29 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 
 | id | Used for | Source | License | Status |
 |---|---|---|---|---|
-| `overture-buildings` | footprints, height, floors | Overture Maps, buildings theme | ODbL-1.0 | pin release |
-| `overture-transportation` | road centerlines, class, lanes, width | Overture Maps, transportation theme | ODbL-1.0 | pin release |
+| `overture-buildings` | footprints, height, floors | Overture Maps, buildings theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
+| `overture-transportation` | road centerlines, class, lanes, width | Overture Maps, transportation theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
 | `osm-nj` | sidewalks, crossings, transit stops (fallback) | OpenStreetMap NJ extract | ODbL-1.0 | pin date |
-| `usgs-3dep-1m` | terrain, contours, building bases | USGS 3DEP 1 m DEM | public domain | verify coverage |
-| `nj-modiv` | parcels, property class (existing uses) | NJOGIS Parcels and MOD-IV Composite | verify terms | verify fields |
+| `usgs-3dep-1m` | terrain, contours, building bases | USGS 3DEP 1 m DEM | public domain | **pinned** project `NJ_NE6County_B23` (2023 lidar, published 2026-09-17); NAD83 / UTM 18N, NAVD88 m |
+| `nj-modiv-parcels` | parcels, property class, value, year built, stories (`BLDG_DESC`), dwellings | NJOGIS Parcels and MOD-IV Composite | NJOGIS terms, verify | **pinned** to data edit date `2026-08-18`; S10 field allowlist |
 | `nj-zoning` | zoning districts | NJGIN Municipal Zoning / city maps | verify | verify per municipality (§16-7) |
 | `njdot-traffic` | traffic volume → arrow weight | NJDOT traffic counts | verify | verify local-street coverage (§16-9) |
 | `njt-gtfs`, `path-gtfs` | bus, light rail, PATH stops | NJ Transit, PANYNJ | developer license, verify | §16-8 |
 | `noaa-isd-ewr` | wind rose | NOAA ISD hourly, Newark Liberty | public domain | pin year range |
-| `tiger-counties` | coverage region | US Census TIGER/Line | public domain | pin year |
+| `tiger-counties` | coverage region | US Census TIGERweb | public domain | TIGERweb current, retrieval date recorded |
 
 **Snapshot.**
 - `sitekit snapshot build` downloads every source once for the region, clips, and writes GeoParquet (vectors) + COG (rasters) + `manifest.json` (id, version, license, attribution, sha256 per file).
 - Runs read only the snapshot. A new snapshot is a new version, and old runs keep theirs.
+- Overture attribution is composed from the upstream datasets actually present (e.g. OpenStreetMap, Microsoft ML Buildings, TomTom).
+- The worker has no internet access, so its image must ship DuckDB's extensions pre-installed.
+- Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories).
 
 **Fallback chains** (values are drafts for Chris to set):
 
 | What | Chain | Recorded as |
 |---|---|---|
-| Building height | Overture `height` → `num_floors` × 3.2 m → default by MOD-IV property class → 6 m | `height_source` ∈ `measured, floors, class_default, fallback` |
+| Building height | Overture `height` → `num_floors` × 3.2 m → MOD-IV stories (`BLDG_DESC`) × 3.2 m → default by MOD-IV property class → 6 m | `height_source` ∈ `measured, floors, class_default, fallback` |
 | Road width | `width` tag → `lanes` × 3.3 m → class default (motorway 22, primary 15, secondary 12, tertiary 10, residential 9, service 5 m) | `width_source` |
 | Contours | DEM smoothed (Gaussian σ = 2 m); interval 1 m (unit m) or 2 ft (unit ft); every 5th is major | — |
 | Terrain mesh | 2 m grid, clipped to boundary | — |
@@ -589,6 +594,8 @@ Don't start the next phase until the current phase's tests pass.
 
 **Decision rule for heights.** Phase 1 reports the share of buildings with a measured height on the golden site. If it is under 50%, LiDAR-derived heights move into Phase 3.
 
+**Result (2026-11-07):** in the golden snapshot, 162 of 454 Overture buildings (36%) have a height, and 269 (59%) have neither height nor floors. **LiDAR heights move into Phase 3.** Meanwhile, the height chain adds MOD-IV stories (`BLDG_DESC`) after Overture floors.
+
 ---
 
 ## 15. Who builds what
@@ -618,7 +625,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 7 | Newark-area zoning source and per-municipality coverage | NJGIN Municipal Zoning; missing → `partial` |
 | 8 | NJ Transit GTFS license terms allow our use? | fall back to OSM stops |
 | 9 | Traffic-volume coverage on local streets | road-class weights where no count exists, marked estimated |
-| 10 | LiDAR heights v1 or v2 | rule in §14 |
+| 10 | LiDAR heights v1 or v2 | **resolved by the §14 rule: Phase 3** |
 | 11 | Contour interval | 1 m / 2 ft, major every 5th |
 | 12 | The 3 style presets: names and look | Chris designs them in Phase 3 |
 | 13 | A1 targets | 50% activation, 30% retention |

@@ -15,3 +15,22 @@ Rebuild the boundary from `sources/` with `make_boundary.py` (steps in its docst
 
 - `sources/njdep-historic-districts.geojson`: NJDEP Bureau of GIS, *Historic Districts* (`Features/Land/MapServer/57`), retrieved 2026-11-07. NJDEP asks that products using it credit **NJDEP GIS** as the source.
 - `sources/osm-harriet-tubman-square.geojson`: OpenStreetMap way 259617397, retrieved via Nominatim 2026-11-07. **© OpenStreetMap contributors, ODbL 1.0.**
+
+## Snapshot (`snapshot/`)
+
+A frozen data extract for the boundary + 100 m, built once with:
+
+```sh
+uv run sitekit snapshot build --region packages/sitekit/tests/golden/washington-park/boundary.geojson \
+  --name golden-washington-park --version 2026.11 --out <new dir>
+```
+
+| File | Content | Source (pinned) |
+|---|---|---|
+| `buildings.parquet` | 454 footprints, height/floors where known | Overture `2026-10-21.0` (OSM, Microsoft ML Buildings) |
+| `roads.parquet` | 954 segments | Overture `2026-10-21.0` (OSM, TomTom) |
+| `parcels.parquet` | 910 parcels, non-personal fields only (spec S10) | NJOGIS MOD-IV composite, data of 2026-08-18 |
+| `dem.tif` | 1 m elevation, 1062 × 1250 px, NAD83 / UTM 18N, NAVD88 m | USGS 3DEP `NJ_NE6County_B23` (4 tiles) |
+| `coverage.geojson` | Essex + Hudson, the validation coverage region | US Census TIGERweb |
+
+`manifest.json` holds each file's sha256, plus each source's version, license and attribution. `sitekit snapshot verify` refuses any file that doesn't match. Never edit these files by hand: rebuild into a new directory instead.

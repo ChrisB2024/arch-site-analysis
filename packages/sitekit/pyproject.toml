@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Site analysis pipeline: polygon in, CAD files and diagrams out (spec §8)."
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "duckdb>=2.0.0",
     "pyproj>=3.8.0",
+    "rasterio>=1.5.2",
     "shapely>=2.2.0",
 ]
 

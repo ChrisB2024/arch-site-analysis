@@ -11,33 +11,30 @@ import json
 from pathlib import Path
 
 import shapely
-from pyproj import Geod, Transformer
+from pyproj import Geod
 from shapely.geometry import Polygon, mapping, shape
 from shapely.geometry.polygon import orient
+
+from sitekit.crs import NEWARK_UTM, WGS84, reproject, transformer
 
 HERE = Path(__file__).parent
 GROW_M = 15
 SIMPLIFY_M = 2.0
 
 
-def _reproject(geom, transformer: Transformer):
-    return shapely.transform(geom, lambda xy: list(zip(*transformer.transform(*xy.T), strict=True)))
-
-
 def main() -> None:
-    to_m = Transformer.from_crs(4326, 32618, always_xy=True)
-    to_ll = Transformer.from_crs(32618, 4326, always_xy=True)
+    to_m, to_ll = transformer(WGS84, NEWARK_UTM), transformer(NEWARK_UTM, WGS84)
     parts = [
         shape(f["geometry"])
         for name in ("njdep-historic-districts.geojson", "osm-harriet-tubman-square.geojson")
         for f in json.loads((HERE / "sources" / name).read_text())["features"]
     ]
-    merged = shapely.union_all([_reproject(p, to_m) for p in parts])
+    merged = shapely.union_all([reproject(p, to_m) for p in parts])
     grown = merged.buffer(GROW_M, join_style="mitre").simplify(SIMPLIFY_M, preserve_topology=True)
     if grown.geom_type != "Polygon":
         raise SystemExit(f"expected one polygon, got {grown.geom_type}")
     boundary = Polygon(grown.exterior)  # v1 boundaries have no holes
-    boundary = orient(shapely.set_precision(_reproject(boundary, to_ll), 1e-7), sign=1.0)
+    boundary = orient(shapely.set_precision(reproject(boundary, to_ll), 1e-7), sign=1.0)
 
     area, _ = Geod(ellps="WGS84").geometry_area_perimeter(boundary)
     out = {
