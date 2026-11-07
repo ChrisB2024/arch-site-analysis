@@ -206,7 +206,20 @@ sitekit run --boundary area.geojson [--site lot.geojson] \
 - Entirely inside the coverage region.
 - `site` (optional): same rules, and inside `boundary` (default, §16-3).
 
-Error codes: `not_polygon`, `has_holes`, `too_many_vertices`, `self_intersection`, `too_small`, `too_large`, `out_of_coverage`, `site_outside_boundary`.
+Error codes:
+
+| Code | When |
+|---|---|
+| `not_polygon` | wrong GeoJSON type; malformed or non-finite coordinates; lon/lat out of range; ring not closed; fewer than 3 distinct vertices |
+| `has_holes` | more than one ring |
+| `too_many_vertices` | over the cap, checked **before** any geometry is built |
+| `repeated_vertex` | two consecutive identical vertices after rounding |
+| `self_intersection` | the ring crosses or touches itself |
+| `too_small`, `too_large` | geodesic area outside the limits |
+| `out_of_coverage` | not entirely inside the coverage region |
+| `site_outside_boundary` | the site lot is not inside the boundary |
+
+Every error names the field that failed (`boundary` or `site`).
 
 ### 5.3 HTTP API
 
@@ -596,7 +609,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 
 | # | Question | Default until answered |
 |---|---|---|
-| 1 | Sites outside Essex + Hudson: reject, or allow with global data (Overture + GLO-30)? | reject with `out_of_coverage` |
+| 1 | Sites outside Essex + Hudson: reject, or allow with global data (Overture + GLO-30)? Evidence (`docs/research/njit-studio-sites.md`): regular-semester sites found are all in Newark / Jersey City; abroad studios are summer-only. | reject with `out_of_coverage` |
 | 2 | Default export unit | ft |
 | 3 | Does the student also mark a site lot inside the analysis area (draw or click parcels)? | optional `site` polygon; diagrams highlight it |
 | 4 | Auth: library and sign-up rule (any email, or `@njit.edu` only)? | fastapi-users, email + password (argon2), email verification, any email |
