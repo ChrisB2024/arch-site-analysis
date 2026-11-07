@@ -1,7 +1,4 @@
-"""M1 contract tests (spec §5.2, T7). They define "done" for sitekit.geometry.
-
-Delete the `pytestmark` line below when you start; every test must then pass.
-"""
+"""M1 contract tests (spec §5.2, T7) for sitekit.geometry."""
 
 import json
 import math
@@ -22,8 +19,6 @@ from sitekit.geometry import (
     parse_polygon,
     validate,
 )
-
-pytestmark = pytest.mark.chris_todo
 
 GOLDEN = Path(__file__).parent / "golden" / "washington-park" / "boundary.geojson"
 COVERAGE = box(-74.40, 40.60, -73.98, 40.90)  # test stand-in for Essex + Hudson
