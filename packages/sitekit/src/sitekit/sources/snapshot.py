@@ -13,7 +13,7 @@ caught at worker start).
 import datetime
 import hashlib
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from shapely.geometry import Polygon, shape
@@ -146,3 +146,63 @@ def verify(snapshot_dir: Path) -> dict:
         if sha256(file) != entry["sha256"]:
             raise SnapshotError(f"{layer}: {entry['file']} does not match its manifest hash")
     return manifest
+
+
+@dataclass(frozen=True)
+class SourceRef:
+    """What a file must credit for one source (spec P1, §5.5)."""
+
+    id: str
+    name: str
+    version: str
+    license: str
+    attribution: str
+    url: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """A verified snapshot. The only way the pipeline reads snapshot files (spec §9 M2)."""
+
+    root: Path
+    manifest: dict
+
+    @classmethod
+    def open(cls, root: Path) -> "Snapshot":
+        """Verify every file's hash, then return a handle. Raises SnapshotError."""
+        return cls(root, verify(root))
+
+    @property
+    def label(self) -> str:
+        return f"{self.manifest['name']}@{self.manifest['version']}"
+
+    @property
+    def bbox(self) -> Bbox:
+        """The lon/lat bbox the snapshot was cut for; no data exists beyond it."""
+        xmin, ymin, xmax, ymax = self.manifest["region"]["bbox_wgs84"]
+        return (xmin, ymin, xmax, ymax)
+
+    def file(self, layer: str) -> Path | None:
+        entry = self.manifest["layers"].get(layer)
+        return self.root / entry["file"] if entry else None
+
+    def source(self, layer: str) -> SourceRef | None:
+        entry = self.manifest["layers"].get(layer)
+        if not entry:
+            return None
+        s = self.manifest["sources"][entry["source"]]
+        return SourceRef(
+            id=s["id"],
+            name=s["name"],
+            version=s["version"],
+            license=s["license"],
+            attribution=s["attribution"],
+            url=s["url"],
+        )
+
+    def coverage(self) -> Polygon:
+        """The region runs may be drawn in (M1's `coverage`): Essex + Hudson for v1."""
+        path = self.file("coverage")
+        if path is None:
+            raise SnapshotError(f"{self.label} has no coverage layer")
+        return load_region(path)

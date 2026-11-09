@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and width chain, §8 step 4 clipping, §9 M3, §16-22).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -87,7 +87,7 @@ Rules the code must never break. Each has at least one test in §12.
   - valid
   - clipped to the boundary
   - snapped to a 1 mm grid
-  - free of slivers (after clipping, pieces < 0.5 m² or < 0.1 m wide are dropped)
+  - free of slivers (after clipping, pieces < 0.5 m² or < 0.1 m wide are dropped; line pieces < 0.1 m long too)
 - **T4 Run states.** Only the transitions in §4.1 can happen. A status change and its artifact rows commit in one transaction.
 - **T5 Runs** are:
   - idempotent: a re-run writes the same storage keys
@@ -385,7 +385,7 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 | id | Used for | Source | License | Status |
 |---|---|---|---|---|
 | `overture-buildings` | footprints, height, floors | Overture Maps, buildings theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
-| `overture-transportation` | road centerlines, class, lanes, width | Overture Maps, transportation theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
+| `overture-transportation` | road centerlines, class, width, bridge/tunnel level (no lane counts) | Overture Maps, transportation theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
 | `osm-nj` | sidewalks, crossings, transit stops (fallback) | OpenStreetMap NJ extract | ODbL-1.0 | pin date |
 | `usgs-3dep-1m` | terrain, contours, building bases | USGS 3DEP 1 m DEM | public domain | **pinned** project `NJ_NE6County_B23` (2023 lidar, published 2026-09-17); NAD83 / UTM 18N, NAVD88 m |
 | `nj-modiv-parcels` | parcels, property class, value, year built, stories (`BLDG_DESC`), dwellings | NJOGIS Parcels and MOD-IV Composite | NJOGIS terms, verify | **pinned** to data edit date `2026-08-18`; S10 field allowlist |
@@ -400,14 +400,15 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 - Runs read only the snapshot. A new snapshot is a new version, and old runs keep theirs.
 - Overture attribution is composed from the upstream datasets actually present (e.g. OpenStreetMap, Microsoft ML Buildings, TomTom).
 - The worker has no internet access, so its image must ship DuckDB's extensions pre-installed.
-- Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories).
+- Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories). M3 reads the leading number before `S` (`2.5SF` → 2.5, `3SF1UG` → 3); anything else, or 0, is unknown.
+- The DEM's NAD83 / UTM 18N grid is used as WGS 84 / UTM 18N, unshifted. PROJ's default NAD83 → WGS 84 transformation (EPSG:1188) is a null shift too; the ~1 m datum difference is below the building and road data's accuracy, and it avoids resampling the DEM.
 
 **Fallback chains** (values are drafts for Chris to set):
 
 | What | Chain | Recorded as |
 |---|---|---|
 | Building height | Overture `height` → `num_floors` × 3.2 m → MOD-IV stories (`BLDG_DESC`) × 3.2 m → default by MOD-IV property class → 6 m | `height_source` ∈ `measured, floors, class_default, fallback` |
-| Road width | `width` tag → `lanes` × 3.3 m → class default (motorway 22, primary 15, secondary 12, tertiary 10, residential 9, service 5 m) | `width_source` |
+| Road width | Overture `width_rules` (only a rule covering the whole segment) → class default (motorway 22, primary 15, secondary 12, tertiary 10, residential 9, service 5 m). Overture has no lane counts. | `width_source` |
 | Contours | DEM smoothed (Gaussian σ = 2 m); interval 1 m (unit m) or 2 ft (unit ft); every 5th is major | — |
 | Terrain mesh | 2 m grid, clipped to boundary | — |
 | Building base | minimum DEM elevation under the footprint | — |
@@ -423,12 +424,13 @@ Pure function of (boundary, site, options, snapshot). Used identically by the CL
 | 1 | validate inputs (§5.2) | 5% |
 | 2 | pick UTM zone from centroid; compute rounded origin | — |
 | 3 | read snapshot layers for bbox + 50 m margin | 30% |
-| 4 | clip, reproject, shift origin, snap to 1 mm, drop slivers, sort by stable id | 45% |
+| 4 | clip, reproject, shift origin, snap to 1 mm, drop slivers, sort by stable id (see below) | 45% |
 | 5 | build terrain mesh, contours, road edges, massing on terrain | 70% |
 | 6 | diagrams (Phase 3) | 85% |
 | 7 | write files with metadata + attribution | 95% |
 | 8 | verify: re-open each file; check units, origin, attribution, geometry inside boundary | 100% |
 
+- **Step 4 clipping.** Buildings and parcels are clipped to the boundary. Road centerlines and terrain cover the read area (boundary + 50 m): a street drawn along the boundary still has a curb inside it, and contours need terrain past the line. M4 clips what it builds from them with M3's clip functions, so T3 has one implementation.
 - **Returns** `ExportBundle {files, sources_used, missing[], stats}`.
 - **On failure** returns `PipelineError(code, layer)`.
 - **Worker's part after the pipeline:** upload to `runs/{run_id}/{artifact_id}.{kind}`, then commit artifact rows + status in one transaction.
@@ -454,7 +456,7 @@ Each module is a black box: callers depend only on its inputs and outputs.
 |---|---|---|---|---|
 | **M1 `sitekit.geometry`** | GeoJSON, plan limits, coverage | `Site` (polygons, area_m2, centroid) or `ValidationError(code)` | pure; never repairs; the only area function | first code touching untrusted input: size caps before parsing |
 | **M2 `sitekit.sources`** | region, version | snapshot files + manifest; `SourceRef`s | every read goes through the manifest; no network at run time | HTTPS only, host allowlist, sha256, size caps |
-| **M3 `sitekit.layers`** | snapshot, `Site`, CRS | `LayerSet` + `missing[]` | T2, T3; stable order | geometry from data validated like user input |
+| **M3 `sitekit.layers`** | snapshot, `Site` | `LayerSet` (local frame, layers, terrain, sources) + `missing[]` + dropped counts | T2, T3 (roads, terrain: read area); stable order; site outside the snapshot → `out_of_snapshot` | data geometry gets M1's checks; failures dropped and counted, never repaired |
 | **M4 `sitekit.build`** | `LayerSet` | `SiteModel` | buildings sit on terrain; every building has `height_source` | — |
 | **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
 | **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
@@ -637,3 +639,4 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 19 | Postgres row-level security as a second isolation layer? | no in v1; scoped queries + tests |
 | 20 | Downloads: publish the S3 endpoint (behind TLS) so signed links work in the browser, or stream files through the API? | decide in Phase 2; S3 stays internal until then |
 | 21 | Replace ARQ + Redis with a Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED` on `runs`)? Job state would *be* run state: enqueue joins the hold transaction, and orphaned or lost jobs disappear as failure modes. ARQ is in maintenance mode. | keep ARQ (brief); revisit before Phase 2 |
+| 22 | M3 reads every row's geometry and filters near the site in Python (core DuckDB has no geometry functions, and runs need no extensions). Fast on the golden snapshot (0.3 s); is it fast enough on the full Essex + Hudson snapshot? | measure when that snapshot is built; if slow, snapshot format 2 adds bbox columns for row-group pruning |
