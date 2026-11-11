@@ -7,57 +7,17 @@ own random user, so tests don't see each other's data.
 import hashlib
 import os
 import uuid
-from collections.abc import Iterator
 
-import asyncpg
 import pytest
 from fastapi.testclient import TestClient
 
 from api import auth
-from api.main import create_app
-from api.settings import Settings
 
 ADDR = os.environ.get("TEST_DB_ADDR")
 pytestmark = pytest.mark.skipif(ADDR is None, reason="needs Postgres: run `make test-db`")
 
 ORIGIN = "https://app.test"
 PASSWORD = "correct horse battery"
-
-
-class Outbox:
-    """Stands in for the mail provider and keeps what would have been sent."""
-
-    def __init__(self) -> None:
-        self.sent: list[tuple[str, str, str]] = []
-
-    async def send(self, to: str, kind: str, link: str) -> None:
-        self.sent.append((to, kind, link))
-
-    def token(self, kind: str) -> str:
-        link = next(link for _, k, link in reversed(self.sent) if k == kind)
-        return link.split("token=")[1]
-
-
-@pytest.fixture
-def outbox() -> Outbox:
-    return Outbox()
-
-
-@pytest.fixture
-def client(outbox: Outbox) -> Iterator[TestClient]:
-    settings = Settings(
-        database_url=f"postgresql+asyncpg://app_api:{os.environ['APP_API_DB_PASSWORD']}@{ADDR}/archimap",
-        s3_endpoint_url="http://unused",
-        s3_bucket="unused",
-        s3_access_key="unused",
-        s3_secret_key="unused",
-        auth_secret="t" * 32,
-        web_origin=ORIGIN,
-    )
-    app = create_app(probes={}, settings=settings, mailer=outbox)
-    # https, because the session cookie is Secure and would not be sent back over http.
-    with TestClient(app, base_url="https://api.test", headers={"Origin": ORIGIN}) as c:
-        yield c
 
 
 def an_email() -> str:
@@ -72,37 +32,17 @@ def login(client: TestClient, email: str, password: str = PASSWORD):
     return client.post("/auth/login", data={"username": email, "password": password})
 
 
-def a_verified_user(client: TestClient, outbox: Outbox) -> str:
+def a_verified_user(client: TestClient, outbox) -> str:
     email = an_email()
     assert register(client, email).status_code == 201
     assert client.post("/auth/verify", json={"token": outbox.token("verify")}).status_code == 200
     return email
 
 
-def query(sql: str, *args):
-    import asyncio
-
-    async def run():
-        host, port = ADDR.rsplit(":", 1)
-        conn = await asyncpg.connect(
-            host=host,
-            port=int(port),
-            user="migrator",
-            password=os.environ["MIGRATOR_DB_PASSWORD"],
-            database="archimap",
-        )
-        try:
-            return await conn.fetch(sql, *args)
-        finally:
-            await conn.close()
-
-    return asyncio.run(run())
-
-
 # --- the whole path ----------------------------------------------------------------------------
 
 
-def test_sign_up_verify_log_in_log_out(client: TestClient, outbox: Outbox) -> None:
+def test_sign_up_verify_log_in_log_out(client: TestClient, outbox) -> None:
     email = an_email()
     created = register(client, email)
     assert created.status_code == 201
@@ -138,7 +78,7 @@ def test_an_unverified_account_cannot_log_in(client: TestClient) -> None:
     assert response.json()["code"] == "login_user_not_verified"
 
 
-def test_wrong_password_and_unknown_email_look_the_same(client: TestClient, outbox: Outbox) -> None:
+def test_wrong_password_and_unknown_email_look_the_same(client: TestClient, outbox) -> None:
     email = a_verified_user(client, outbox)
     wrong = login(client, email, "not the password")
     unknown = login(client, an_email())
@@ -152,7 +92,7 @@ def test_a_made_up_cookie_is_not_a_session(client: TestClient) -> None:
     assert client.get("/auth/me").status_code == 401
 
 
-def test_a_deleted_user_is_logged_out(client: TestClient, outbox: Outbox) -> None:
+def test_a_deleted_user_is_logged_out(client: TestClient, outbox, query) -> None:
     email = a_verified_user(client, outbox)
     login(client, email)
     query("UPDATE users SET deleted_at = now() WHERE email = $1", email)
@@ -163,14 +103,14 @@ def test_a_deleted_user_is_logged_out(client: TestClient, outbox: Outbox) -> Non
 # --- sessions ----------------------------------------------------------------------------------
 
 
-def test_the_session_cookie_is_locked_down(client: TestClient, outbox: Outbox) -> None:
+def test_the_session_cookie_is_locked_down(client: TestClient, outbox) -> None:
     response = login(client, a_verified_user(client, outbox))
     cookie = response.headers["set-cookie"].lower()
     assert cookie.startswith(f"{auth.COOKIE_NAME}=")
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
 
 
-def test_the_database_holds_only_the_hash_of_the_token(client: TestClient, outbox: Outbox) -> None:
+def test_the_database_holds_only_the_hash_of_the_token(client: TestClient, outbox, query) -> None:
     email = a_verified_user(client, outbox)
     login(client, email)
     token = client.cookies[auth.COOKIE_NAME]
@@ -182,7 +122,7 @@ def test_the_database_holds_only_the_hash_of_the_token(client: TestClient, outbo
     assert token not in str(rows)
 
 
-def test_log_out_ends_the_session_on_the_server(client: TestClient, outbox: Outbox) -> None:
+def test_log_out_ends_the_session_on_the_server(client: TestClient, outbox) -> None:
     login(client, a_verified_user(client, outbox))
     token = client.cookies[auth.COOKIE_NAME]
     client.post("/auth/logout")
@@ -190,7 +130,7 @@ def test_log_out_ends_the_session_on_the_server(client: TestClient, outbox: Outb
     assert client.get("/auth/me").status_code == 401
 
 
-def test_an_expired_session_is_refused(client: TestClient, outbox: Outbox) -> None:
+def test_an_expired_session_is_refused(client: TestClient, outbox, query) -> None:
     email = a_verified_user(client, outbox)
     login(client, email)
     query(
@@ -216,16 +156,14 @@ def test_a_password_containing_the_email_name_is_refused(client: TestClient) -> 
     assert register(client, "studiofive@example.com", "studiofive-2026").status_code == 400
 
 
-def test_passwords_are_stored_as_argon2_hashes(client: TestClient) -> None:
+def test_passwords_are_stored_as_argon2_hashes(client: TestClient, query) -> None:
     email = an_email()
     register(client, email)
     (row,) = query("SELECT hashed_password FROM users WHERE email = $1", email)
     assert row["hashed_password"].startswith("$argon2id$")
 
 
-def test_reset_changes_the_password_and_ends_every_session(
-    client: TestClient, outbox: Outbox
-) -> None:
+def test_reset_changes_the_password_and_ends_every_session(client: TestClient, outbox) -> None:
     email = a_verified_user(client, outbox)
     login(client, email)
     assert client.post("/auth/forgot-password", json={"email": email}).status_code == 202
@@ -239,9 +177,7 @@ def test_reset_changes_the_password_and_ends_every_session(
     assert login(client, email, "a brand new password").status_code == 204
 
 
-def test_forgot_password_never_says_whether_the_email_exists(
-    client: TestClient, outbox: Outbox
-) -> None:
+def test_forgot_password_never_says_whether_the_email_exists(client: TestClient, outbox) -> None:
     response = client.post("/auth/forgot-password", json={"email": an_email()})
     assert response.status_code == 202
     assert outbox.sent == []
@@ -258,7 +194,7 @@ def test_a_forged_token_is_refused(client: TestClient) -> None:
 # --- the request cannot grant itself anything ----------------------------------------------------
 
 
-def test_sign_up_cannot_set_privileged_fields(client: TestClient) -> None:
+def test_sign_up_cannot_set_privileged_fields(client: TestClient, query) -> None:
     email = an_email()
     response = client.post(
         "/auth/register",

@@ -3,6 +3,10 @@
 # no internet access (spec §10.3).
 name: archimap
 
+# The data snapshot is mounted read-only into api and worker. Default: the small golden
+# site. Its coverage region is all of Essex + Hudson, so a project anywhere there is
+# accepted, but only runs inside Washington Park / James Street find data. Point
+# SNAPSHOT_PATH at the full Essex + Hudson snapshot once it is built.
 x-build-api: &build-api
   context: .
   dockerfile: services/api/Dockerfile
@@ -65,9 +69,12 @@ services:
       S3_ACCESS_KEY: ${S3_API_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_API_SECRET_KEY}
       AUTH_SECRET: ${AUTH_SECRET:?}
+      SNAPSHOT_DIR: /snapshot
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       # Local stack only: prints verification links to the api log instead of sending mail.
       MAIL_MODE: ${MAIL_MODE:-console}
+    volumes:
+      - ${SNAPSHOT_PATH:-./packages/sitekit/tests/golden/washington-park/snapshot}:/snapshot:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -91,6 +98,9 @@ services:
     environment:
       # asyncpg DSN for the app_worker role: run state only, no access to users (spec §10.3)
       DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD}@db:5432/archimap
+      SNAPSHOT_DIR: /snapshot
+    volumes:
+      - ${SNAPSHOT_PATH:-./packages/sitekit/tests/golden/washington-park/snapshot}:/snapshot:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:

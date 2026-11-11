@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -229,7 +229,9 @@ Every error names the field that failed (`boundary` or `site`).
 
 - JSON, cookie session.
 - Error body: `{code, message}`.
-- Request bodies capped at 64 KB.
+- Request bodies capped at 64 KB: over that, 413 `body_too_large`, before any route reads the body.
+- Unknown fields in a request body are refused (422), not ignored.
+- A malformed id in a path is a 404, the same as an id that doesn't exist.
 
 | Route | Body | Success | Errors |
 |---|---|---|---|
@@ -477,7 +479,7 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
 | **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
 | **M7 `sitekit.pipeline`** | `Site`, options, snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
-| **M8 `services/api`** | HTTP | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
+| **M8 `services/api`** | HTTP; the snapshot, mounted read-only (`SNAPSHOT_DIR`), for the coverage region | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
 | **M9 `services/worker`** | a claimed `runs` row | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
 | **M10 storage** (api + worker) | ids, bytes | keys, signed URLs | keys from ids only | scoped credentials |
 | **M11 reaper / cron** | clock | state repairs, expiry | lost → `queued`/`failed`; daily expiry | — |

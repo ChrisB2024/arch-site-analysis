@@ -2,6 +2,7 @@
 never print in logs or tracebacks."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
     s3_access_key: SecretStr  # read-only on the bucket (spec §10.3)
     s3_secret_key: SecretStr
     s3_region: str = "us-east-1"
+    # The data snapshot, mounted read-only. Its coverage region decides where a project
+    # may be drawn (spec §5.2).
+    snapshot_dir: Path
 
     # Signs email-verification and password-reset links. Rotating it voids pending links
     # only: sessions are random tokens in the database and don't depend on it.
