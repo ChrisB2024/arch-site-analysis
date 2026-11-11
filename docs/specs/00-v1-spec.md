@@ -611,7 +611,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | Run transition function (§4.1) | layer readers, build steps (M3, M4) |
 | Quota hold transaction (§6.2) | writers (M6) |
 | Worker claim / heartbeat / commit with attempt token | web UI wiring (M12) |
-| Pipeline orchestration (M7) | compose, CI, Alembic setup |
+| Pipeline orchestration (M7): written by the agent at Chris's request (2026-11-10); Chris reviews it and explains it back before merge | compose, CI, Alembic setup |
 
 ---
 
