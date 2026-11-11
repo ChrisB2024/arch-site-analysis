@@ -64,6 +64,10 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_API_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_API_SECRET_KEY}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      # Local stack only: prints verification links to the api log instead of sending mail.
+      MAIL_MODE: ${MAIL_MODE:-console}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

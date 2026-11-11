@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §6.1 extra checks, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -110,7 +110,7 @@ Rules the code must never break. Each has at least one test in §12.
 
 ### Security
 
-- **S1 Auth.** Every route except `/health` and `/health/ready` requires authentication. Authorization is enforced in the API, never in the UI.
+- **S1 Auth.** Every route except `/health`, `/health/ready` and the sign-up / log-in / verify / reset routes requires a verified, logged-in user. Authorization is enforced in the API, never in the UI.
 - **S2 Isolation.** The user id comes only from the session, and every query is scoped to it. A resource the user doesn't own returns **404**.
 - **S3 Validation.** All input is validated at the API boundary: polygons (§5.2), names, enums, sizes. A validation failure returns 422 with a code, never a 500.
 - **S4 No user-controlled paths.** Storage keys are built only from server-generated ids. User input never reaches a file path, URL or shell.
@@ -244,7 +244,13 @@ Every error names the field that failed (`boundary` or `site`).
 | `GET /sources?bbox=` | — | 200 `[{id, version, name, license, attribution, coverage: full\|partial\|none}]` | 422 |
 | `GET /health` | — | 200 *(no auth)* | — |
 
-Auth routes (sign up, verify email, log in, log out, reset password) come from the auth library (§16-4).
+Auth routes come from the auth library (§16-4), under `/auth`: `register`, `request-verify-token`, `verify`, `login`, `logout`, `forgot-password`, `reset-password`, plus `GET /auth/me`.
+
+- **Session:** a random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, valid 14 days. The database stores only its SHA-256. Logging out deletes it; a password reset deletes all of that user's sessions.
+- **Passwords:** 10–128 characters, not containing the email's name part; stored as argon2id.
+- **Links:** verification links last 24 h, reset links 1 h.
+- **Writes** must carry `Origin` equal to the web app's origin, or get 403 `bad_origin`.
+- **Known gap:** sign-up answers `register_user_already_exists`, which reveals that an email has an account. Log-in and forgot-password do not. Rate limits (S6) bound it.
 
 Payload shapes:
 
@@ -321,9 +327,11 @@ Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`,
 ```
 plans        id pk, name unique, runs_per_month int > 0, max_area_m2 int > 0
 
-users        id uuid pk, email citext unique, email_verified_at, plan_id → plans,
-             created_at, deleted_at
-             -- password / session columns owned by the auth library
+users        id uuid pk, email citext unique, plan_id → plans, created_at, deleted_at,
+             hashed_password, is_active, is_verified,
+             is_superuser check (not is_superuser)   -- the library needs the column; v1 has no admin
+
+sessions     token_hash char(64) pk, user_id → users on delete cascade, created_at, expires_at
 
 projects     id uuid pk, user_id → users, name varchar(120), area_m2 numeric,
              boundary geometry(Polygon,4326) not null, site geometry(Polygon,4326) null,
@@ -521,7 +529,7 @@ Regulation: emails are personal data, so account deletion is supported (§4.3). 
 
 | Principal | Can | Cannot |
 |---|---|---|
-| DB role `app_api` | read/write own-scoped `users`, `projects`; insert `runs`; insert `usage_events`; read `artifacts`, `sources`, `run_sources` | DDL; update/delete `usage_events`; write `artifacts` |
+| DB role `app_api` | read/write own-scoped `users`, `projects`; read/insert/delete `sessions`; insert `runs`; insert `usage_events`; read `artifacts`, `sources`, `run_sources` | DDL; update/delete `usage_events`; write `artifacts` |
 | DB role `app_worker` | read `runs`, `projects`, `sources`; update `runs` (state columns only: status, attempt, missing, error_code, progress, timestamps); insert `artifacts`, `run_sources`, `usage_events` | read `users`; DDL |
 | DB role `migrator` | DDL, Alembic only, never at runtime | — |
 | S3 key `api` | read `runs/*` (to sign) | write, delete |
@@ -652,3 +660,4 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 22 | M3 reads every row's geometry and filters near the site in Python (core DuckDB has no geometry functions, and runs need no extensions). Fast on the golden snapshot (0.3 s); is it fast enough on the full Essex + Hudson snapshot? | measure when that snapshot is built; if slow, snapshot format 2 adds bbox columns for row-group pruning |
 | 23 | The first draft's check `(status = 'partial') = (missing non-empty)` rejects expiring a partial run unless expiry erases `missing[]`. Keep the list on expired runs (the check exempts `expired`), or clear it? | keep it: the run page can still say what the expired files contained |
 | 24 | With Redis gone, where do rate-limit counters (S6) live? In the API process is simplest but resets on restart and doesn't span several API instances. | in-process while there is one API instance; move to a Postgres table before running more than one |
+| 25 | Which mail provider sends verification and reset emails? The API has a `Mailer` interface; without a provider it refuses to send. | none yet: the local stack prints the link to the API log (`MAIL_MODE=console`). Needed before real students sign up |

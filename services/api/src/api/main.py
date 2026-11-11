@@ -1,46 +1,90 @@
-"""App factory. Real connections are opened in the lifespan. Tests inject fake probes instead,
-so they need no running services."""
+"""App factory.
+
+- `create_app()` is the real app: settings from the environment, real connections opened
+  in the lifespan.
+- `create_app(settings=..., mailer=...)` is the real app against a test database.
+- `create_app(probes=...)` alone is a bare app for the health tests: no database at all.
+"""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from api import health
+from api import auth, errors, health
 from api.probes import Probe, db_probe, s3_probe
-from api.settings import get_settings
+from api.settings import Settings, get_settings
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-@asynccontextmanager
-async def _real_dependencies(app: FastAPI) -> AsyncIterator[None]:
-    settings = get_settings()
-    engine = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
-    app.state.probes = {
-        "db": db_probe(engine),
-        "s3": s3_probe(settings),
-    }
-    try:
-        yield
-    finally:
-        await engine.dispose()
+def create_app(
+    probes: dict[str, Probe] | None = None,
+    settings: Settings | None = None,
+    mailer: auth.Mailer | None = None,
+) -> FastAPI:
+    bare = probes is not None and settings is None
+    if not bare and settings is None:
+        settings = get_settings()
 
-
-def create_app(probes: dict[str, Probe] | None = None) -> FastAPI:
-    if probes is None:
-        lifespan = _real_dependencies
-    else:
-
-        @asynccontextmanager
-        async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if bare:
             app.state.probes = probes
             yield
+            return
+        engine = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+        app.state.engine = engine
+        app.state.settings = settings
+        app.state.mailer = mailer or auth.mailer_for(settings)
+        app.state.probes = (
+            probes if probes is not None else {"db": db_probe(engine), "s3": s3_probe(settings)}
+        )
+        try:
+            yield
+        finally:
+            await engine.dispose()
 
-    # Docs and schema stay off: only /health* may answer without auth (spec S1).
+    # Docs and schema stay off: they would describe the API to anyone (spec S1).
     app = FastAPI(
         title="archiMap API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
+    errors.install(app)
     app.include_router(health.router)
+    if bare:
+        return app
+
+    web_origin = settings.web_origin
+
+    @app.middleware("http")
+    async def same_origin_writes(request: Request, call_next) -> Response:
+        """CSRF (spec §10.1 B1): a write must come from our own web origin. Browsers set
+        `Origin` on every such request and scripts on other sites can't forge it."""
+        if request.method not in SAFE_METHODS and request.headers.get("origin") != web_origin:
+            return JSONResponse(
+                errors.body("bad_origin", "This request didn't come from the app."),
+                status_code=403,
+            )
+        return await call_next(request)
+
+    users, backend = auth.build(cookie_secure=settings.cookie_secure)
+    app.state.current_user = users.current_user(active=True, verified=True)
+    app.include_router(
+        users.get_auth_router(backend, requires_verification=True), prefix="/auth", tags=["auth"]
+    )
+    app.include_router(
+        users.get_register_router(auth.UserRead, auth.UserCreate), prefix="/auth", tags=["auth"]
+    )
+    app.include_router(users.get_verify_router(auth.UserRead), prefix="/auth", tags=["auth"])
+    app.include_router(users.get_reset_password_router(), prefix="/auth", tags=["auth"])
+
+    @app.get("/auth/me", response_model=auth.UserRead, tags=["auth"])
+    async def me(user: Annotated[auth.User, Depends(app.state.current_user)]) -> auth.User:
+        return user
+
     return app
 
 

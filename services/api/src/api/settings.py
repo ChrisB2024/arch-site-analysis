@@ -2,8 +2,9 @@
 never print in logs or tracebacks."""
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings
 
 
@@ -14,6 +15,16 @@ class Settings(BaseSettings):
     s3_access_key: SecretStr  # read-only on the bucket (spec §10.3)
     s3_secret_key: SecretStr
     s3_region: str = "us-east-1"
+
+    # Signs email-verification and password-reset links. Rotating it voids pending links
+    # only: sessions are random tokens in the database and don't depend on it.
+    auth_secret: SecretStr = Field(min_length=32)
+    # The one browser origin allowed to send writes (CSRF, spec §10.1 B1), and the base
+    # of the links we email.
+    web_origin: str = "http://localhost:3000"
+    cookie_secure: bool = True
+    # "console" prints links instead of sending mail: local development only (§16-25).
+    mail_mode: Literal["none", "console"] = "none"
 
 
 @lru_cache

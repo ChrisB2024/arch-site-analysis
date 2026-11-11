@@ -1,4 +1,4 @@
-"""The run state machine (spec §4.1). Chris implements `transition` (spec §15).
+"""The run state machine (spec §4.1). `transition` is Chris's (spec §15).
 
 One pure function decides every move a run can make. The API, the worker and the reaper
 all call it, and none of them writes a status by any other route. Being pure, it never
@@ -22,7 +22,7 @@ are not events here.
 `tests/test_runstate.py` is the contract.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 WORKER_LOST = "worker_lost"
@@ -72,6 +72,16 @@ class RunState:
     error_code: str | None = None
 
 
+_MOVES: dict[tuple[Status, Event], tuple[Status, ...]] = {
+    (Status.QUEUED, Event.CLAIM): (Status.RUNNING,),
+    (Status.RUNNING, Event.COMPLETE): (Status.SUCCEEDED, Status.PARTIAL),
+    (Status.RUNNING, Event.FAIL): (Status.FAILED,),
+    (Status.RUNNING, Event.LOSE): (Status.QUEUED, Status.FAILED),
+    (Status.SUCCEEDED, Event.EXPIRE): (Status.EXPIRED,),
+    (Status.PARTIAL, Event.EXPIRE): (Status.EXPIRED,),
+}
+
+
 def transition(
     run: RunState,
     event: Event,
@@ -81,26 +91,47 @@ def transition(
 ) -> RunState:
     """Return the run after `event`, or raise IllegalTransition. Never mutates `run`.
 
-    `missing` is only meaningful with COMPLETE, and `error_code` only with FAIL.
+        `missing` is only meaningful with COMPLETE, and `error_code` only with FAIL.
 
-    TODO(Chris):
-    1. Write the allowed-moves table as data (a dict keyed by (Status, Event)), not as
-       nested ifs. A reviewer should be able to check it against spec §4.1 by eye.
-    2. Look the move up. Not in the table → raise IllegalTransition(run.status, event).
-    3. Apply the move's effect and return a new RunState (`dataclasses.replace`):
-       - CLAIM: attempt + 1. Refuse when attempt is already max_attempts.
-       - COMPLETE: succeeded or partial, decided by `missing` and nothing else.
-       - FAIL: needs a non-empty error_code; refuse without one.
-       - LOSE: queued or failed, decided by attempt vs max_attempts.
-       - EXPIRE: status only.
-    4. Refuse arguments that don't belong to the event (`missing` without COMPLETE,
-       `error_code` without FAIL): a caller passing them has misunderstood something.
+    The moves are data (`_MOVES`), so the table can be checked against spec §4.1 by eye.
+        Arguments that don't belong to the event are refused: a caller passing them has
+        misunderstood something.
 
-    Questions to answer before coding:
-    - Why does COMPLETE take `missing` and choose the status itself, when the caller
-      could just pass "succeeded" or "partial"?
-    - Why is a lost run at its last attempt `failed` and not left `running` for a human?
-    - LOSE moves a run back to `queued` without lowering `attempt`. What would break if
-      it reset attempt to 0?
+        Why it is shaped this way:
+        - COMPLETE derives the status from `missing`, so "succeeded with something missing"
+          can't even be asked for.
+        - A run lost on its last attempt fails. Left `running` it would hold the student's
+          credit forever, and the reaper would find it again on every sweep.
+        - LOSE keeps `attempt`. Resetting it would let a run that kills its worker loop
+          forever, and would let a stale worker's `AND attempt = :mine` match a later claim.
     """
-    raise NotImplementedError("Chris implements this (spec §15)")
+    allowed = _MOVES.get((run.status, event))
+    if allowed is None:
+        raise IllegalTransition(run.status, event)
+
+    if missing and event is not Event.COMPLETE:
+        raise IllegalTransition(run.status, event, "missing only belongs to COMPLETE")
+    if error_code is not None and event is not Event.FAIL:
+        raise IllegalTransition(run.status, event, "error_code only belongs to FAIL")
+
+    match event:
+        case Event.CLAIM:
+            if run.attempt >= run.max_attempts:
+                raise IllegalTransition(run.status, event, "no attempts left")
+            new = replace(run, status=Status.RUNNING, attempt=run.attempt + 1)
+        case Event.COMPLETE:
+            status = Status.PARTIAL if missing else Status.SUCCEEDED
+            new = replace(run, status=status, missing=tuple(missing))
+        case Event.FAIL:
+            if not error_code:
+                raise IllegalTransition(run.status, event, "error_code required")
+            new = replace(run, status=Status.FAILED, error_code=error_code)
+        case Event.LOSE:
+            if run.attempt < run.max_attempts:
+                new = replace(run, status=Status.QUEUED)
+            else:
+                new = replace(run, status=Status.FAILED, error_code=WORKER_LOST)
+        case Event.EXPIRE:
+            new = replace(run, status=Status.EXPIRED)
+
+    return new

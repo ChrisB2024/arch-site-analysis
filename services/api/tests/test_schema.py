@@ -66,7 +66,8 @@ async def refused(conn: asyncpg.Connection, constraint: str, sql: str, *args) ->
 
 async def a_user(conn: asyncpg.Connection) -> uuid.UUID:
     return await conn.fetchval(
-        "INSERT INTO users (email) VALUES ($1) RETURNING id", f"{uuid.uuid4()}@example.test"
+        "INSERT INTO users (email, hashed_password) VALUES ($1, 'x') RETURNING id",
+        f"{uuid.uuid4()}@example.test",
     )
 
 
