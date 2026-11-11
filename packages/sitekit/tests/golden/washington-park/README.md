@@ -34,3 +34,13 @@ uv run sitekit snapshot build --region packages/sitekit/tests/golden/washington-
 | `coverage.geojson` | Essex + Hudson, the validation coverage region | US Census TIGERweb |
 
 `manifest.json` holds each file's sha256, plus each source's version, license and attribution. `sitekit snapshot verify` refuses any file that doesn't match. Never edit these files by hand: rebuild into a new directory instead.
+
+## Expected output (`expected.json`)
+
+What `sitekit run` produces for this site: layers, entity and vertex counts, bounding boxes, sample coordinates, units, origin and attribution, for both the DXF and the 3DM. `tests/test_golden.py` compares every run against it, to 1 mm.
+
+When an output change is intended, re-record it and review the diff like code:
+
+```sh
+make golden-update
+```
