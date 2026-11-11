@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §8 step 4 clipping, §9 M3, §16-22).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -290,6 +290,7 @@ Payload shapes:
 - **Visible:**
   - DXF / 3DM: attribution and origin text on `META-*` layers, placed just outside the boundary's bounding box.
   - SVG / PNG / PDF: a sheet footer.
+- **Geometry by format.** DXF is a 2D drawing: linework at z = 0, contours at their true elevation. 3DM adds building solids standing on the terrain and the terrain mesh; its flat linework (boundary, roads, parcels) is also at z = 0. Each 3DM building carries `id`, `height_m`, `height_source` and `base_elevation_m` as user text. Metadata keys are prefixed `archimap_` (CRS, origin easting/northing/lon/lat, unit, snapshot, run id, attribution, licenses).
 - **Layers** (draft; names are Chris's call):
 
 | DXF layer | 3DM path | Content |
@@ -305,7 +306,7 @@ Payload shapes:
 | `TOPO-MAJOR` / `TOPO-MINOR` | `Terrain::Contours::Major` / `::Minor` | contours at true elevation |
 | — | `Terrain::Mesh` | terrain mesh |
 | `META-ATTRIBUTION`, `META-ORIGIN` | `Meta::Attribution`, `Meta::Origin` | credits; origin marker + offset text |
-| `FIELD-*` | `Field::*` | empty field-only layers |
+| `FIELD-ACTIVITY`, `-ATTITUDES`, `-SENSORY`, `-UTILITIES` | `Field::Activity`, … | empty field-only layers (§16-18) |
 
 Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. The student can then redraw over each group separately.
 
