@@ -18,7 +18,6 @@ POSTGRES_PASSWORD=$(secret)
 MIGRATOR_DB_PASSWORD=$(secret)
 APP_API_DB_PASSWORD=$(secret)
 APP_WORKER_DB_PASSWORD=$(secret)
-REDIS_PASSWORD=$(secret)
 S3_BUCKET=archimap
 S3_API_ACCESS_KEY=api$(openssl rand -hex 8)
 S3_API_SECRET_KEY=$(secret)

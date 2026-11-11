@@ -9,7 +9,6 @@ from collections.abc import Awaitable, Callable
 import anyio
 import boto3
 from botocore.config import Config
-from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -22,13 +21,6 @@ def db_probe(engine: AsyncEngine) -> Probe:
     async def check() -> None:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
-
-    return check
-
-
-def redis_probe(client: Redis) -> Probe:
-    async def check() -> None:
-        await client.ping()
 
     return check
 

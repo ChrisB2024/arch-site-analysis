@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §6.1 extra checks, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -66,7 +66,7 @@ What one run gives the student:
 | Files in MinIO | **SeaweedFS** (S3-compatible, Apache-2.0) | MinIO stopped publishing community images; storage code speaks plain S3, so the store can change again by config |
 | MapLibre GL v5 | **MapLibre GL 6** | every v5 release has a critical XSS sanitizer bypass (GHSA-jrc7-96c5-q579), fixed only in 6.4.1+ |
 | (Postgres version unstated) | Postgres 18 + PostGIS 3.6 (`imresamu/postgis`) | current stable; the official `postgis/postgis` images are amd64-only, this multi-arch build runs the same image on Apple Silicon and CI |
-| Redis client | `redis-py` 5.x | ARQ 0.28 requires `redis<6`; the Redis 8 server is unaffected |
+| Job queue | ARQ + Redis (brief, Phase 0) → **the `runs` table** (Phase 2, Chris 2026-11-11) | the job and the run are one row: submitting *is* enqueueing, so a run can't exist without its job or the reverse; Redis and ARQ (maintenance mode) are removed |
 
 ---
 
@@ -115,7 +115,7 @@ Rules the code must never break. Each has at least one test in §12.
 - **S3 Validation.** All input is validated at the API boundary: polygons (§5.2), names, enums, sizes. A validation failure returns 422 with a code, never a 500.
 - **S4 No user-controlled paths.** Storage keys are built only from server-generated ids. User input never reaches a file path, URL or shell.
 - **S5 Download links** are signed, expire after 15 minutes, and are issued only for the owner's `succeeded` / `partial` runs.
-- **S6 Rate limits** per user and per IP on run submission and auth routes.
+- **S6 Rate limits** per user and per IP on run submission and auth routes. Counters live in the API process (default, §16-24).
 - **S7 Secrets** come from the environment and are never logged. Each service gets least-privilege credentials (§10.3).
 - **S8 Untrusted text.**
   - Remote data and our own exports are untrusted text: names are escaped before entering SVG/DXF/PDF.
@@ -133,13 +133,13 @@ States: `queued`, `running`, `succeeded`, `partial`, `failed`, `expired`.
 
 | From | Event | To | Effect |
 |---|---|---|---|
-| — | submit; polygon valid, quota OK | `queued` | run row + hold, same transaction; then enqueue `{run_id}` |
+| — | submit; polygon valid, quota OK | `queued` | run row + hold in one transaction. The row is the job: nothing else to enqueue |
 | — | submit; invalid / over quota / rate-limited | — | 422 / 403 / 429; **no row**; security event logged |
-| `queued` | worker claims | `running` | `attempt += 1`, `started_at`, `heartbeat_at` |
+| `queued` | worker claims (oldest first, `FOR UPDATE SKIP LOCKED`) | `running` | `attempt += 1`, `started_at`, `heartbeat_at` |
 | `running` | all requested layers built, files stored | `succeeded` | artifact rows + status in one transaction; charged |
 | `running` | required layers built, ≥ 1 optional layer missing | `partial` | `missing[]` set; charged |
 | `running` | required layer fails, hard timeout, or unhandled error | `failed` | `error_code` set; hold released |
-| `running` | worker lost, `attempt < 3` | `queued` | re-enqueued by the reaper |
+| `running` | worker lost, `attempt < 3` | `queued` | set by the reaper; any worker may claim it again |
 | `running` | worker lost, `attempt = 3` | `failed` | `error_code = worker_lost`; hold released |
 | `failed` | student retries | *(new run)* | new row with `retry_of`; normal submit rules |
 | `succeeded` / `partial` | 30 days after `finished_at` | `expired` | files deleted first, then status set; row kept |
@@ -150,7 +150,9 @@ Rules:
 - **Final states:** `succeeded`, `partial`, `failed`, `expired`. The only exit is `succeeded` / `partial` → `expired`.
 - **Counted against the monthly quota:** `queued`, `running`, `succeeded`, `partial`, `expired`. An expired run was already charged.
 - **Worker lost:** `heartbeat_at` older than 30 s while `running`. The reaper checks every minute.
-- **Orphan queued:** `queued` for > 60 s with no job (enqueue failed after commit). The reaper re-enqueues it.
+- **The queue is the `runs` table.** A worker polls for `queued` rows and claims one with `SELECT … FOR UPDATE SKIP LOCKED`, so two workers never take the same run and a `queued` run can never be without a job.
+- **One function decides every move:** `sitekit.runstate.transition(run, event)`, pure, shared by the API, the worker and the reaper. Events: `claim`, `complete`, `fail`, `lose`, `expire`. `complete` takes `missing[]` and chooses `succeeded` or `partial` itself. Creating a run and retrying one are inserts, not transitions.
+- **An expired run keeps its `missing[]`** (default, §16-23), so the row still says what was delivered.
 
 ### 4.2 Impossible by design
 
@@ -162,7 +164,7 @@ Rules:
 | A student reading another student's project, run or file | user id from session only; scoped queries; 404; files only via signed links |
 | Storage path containing user input | key = `runs/{run_id}/{artifact_id}.{kind}`, enforced by a DB check |
 | `succeeded` with files missing from storage | upload first; artifact rows + status commit together afterwards |
-| `partial` with nothing missing, or `succeeded` with something missing | DB check: `(status = 'partial') = (missing non-empty)` |
+| `partial` with nothing missing, or `succeeded` with something missing | `transition` picks the status from `missing[]`; DB check: `partial` → non-empty, every other state except `expired` → empty |
 | A run leaving a final state | one transition function with an allowed-moves table; every update is `UPDATE … WHERE status = :expected` |
 | Two workers committing the same run | the claim bumps `attempt`; commits require `WHERE attempt = :mine` |
 | Export without CRS, origin offset or unit | writers require them; golden tests check them |
@@ -273,9 +275,9 @@ Payload shapes:
 
 - **Idempotency.** Same key + same body → the same `run_id`. Same key + different body → 409. Keys are kept 24 h.
 
-### 5.4 Job payload
+### 5.4 The job
 
-`{run_id}` and nothing else. The worker loads everything from Postgres, and nothing in Redis is trusted as data.
+There is no job message. A worker claims a `queued` row from `runs` (§4.1) and reads everything it needs from Postgres. Workers poll once a second when idle.
 
 ### 5.5 What every exported file contains
 
@@ -328,8 +330,9 @@ projects     id uuid pk, user_id → users, name varchar(120), area_m2 numeric,
              created_at, deleted_at,
              unique (id, user_id),
              check ST_IsValid(boundary), check ST_NPoints(boundary) <= 501,
+             check ST_NumInteriorRings(boundary) = 0,              -- no holes (§5.2)
              check ST_Area(boundary::geography) <= 9e6,            -- global ceiling
-             check site is null or ST_Within(site, boundary)
+             check site is null or (ST_IsValid(site) and ST_Within(site, boundary))
 
 runs         id uuid pk, project_id, user_id, status run_status, options jsonb,
              options_hash char(64), snapshot text, attempt int default 0,
@@ -339,14 +342,18 @@ runs         id uuid pk, project_id, user_id, status run_status, options jsonb,
              -- a run's owner is always its project's owner:
              fk (project_id, user_id) → projects (id, user_id),
              unique (user_id, idempotency_key),
-             check ((status = 'partial') = (jsonb_array_length(missing) > 0)),
+             -- expired is exempt: it keeps the missing[] of the run it was (§16-23)
+             check (status = 'expired'
+                    or (status = 'partial') = (jsonb_array_length(missing) > 0)),
              check ((status = 'failed')  = (error_code is not null)),
              check (status not in ('succeeded','partial','failed','expired')
                     or finished_at is not null),
+             check (attempt between 0 and max_attempts),
              index (user_id, created_at)
 
 artifacts    id uuid pk, run_id → runs, kind artifact_kind, storage_key text unique,
              bytes bigint, sha256 char(64), created_at,
+             unique (run_id, kind),
              check (storage_key = 'runs/' || run_id || '/' || id || '.' || kind)
 
 sources      (id text, version text) pk, name, license, attribution, url,
@@ -372,7 +379,7 @@ SELECT count(*) FROM runs
 INSERT INTO runs (..., status = 'queued');
 INSERT INTO usage_events (kind = 'run_held', ...);
 COMMIT;
--- after commit: enqueue {run_id}. If that fails, the reaper re-enqueues (§4.1).
+-- the committed row is the job (§4.1): there is no separate enqueue step that could fail.
 ```
 
 Period = calendar month in America/New_York (default, §16-6).
@@ -445,7 +452,7 @@ Repo layout:
 ```
 apps/web/            Next.js, MapLibre GL 6, terra-draw, OpenFreeMap
 services/api/        FastAPI, Pydantic, async SQLAlchemy, Alembic
-services/worker/     ARQ worker + reaper + cron
+services/worker/     worker loop (claims runs from Postgres) + reaper + cron
 packages/sitekit/    shared Python: geometry, sources, layers, build, diagrams, writers, pipeline, CLI
 infra/               docker compose, SeaweedFS (S3) / Postgres init
 docs/specs/, docs/research/
@@ -462,10 +469,10 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
 | **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
 | **M7 `sitekit.pipeline`** | `Site`, options, snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
-| **M8 `services/api`** | HTTP | JSON; jobs | S1–S6; quota hold; idempotency keys | the main attack surface |
-| **M9 `services/worker`** | `{run_id}` | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
+| **M8 `services/api`** | HTTP | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
+| **M9 `services/worker`** | a claimed `runs` row | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
 | **M10 storage** (api + worker) | ids, bytes | keys, signed URLs | keys from ids only | scoped credentials |
-| **M11 reaper / cron** | clock | state repairs, expiry | lost → `queued`/`failed`; orphans re-enqueued; daily expiry | — |
+| **M11 reaper / cron** | clock | state repairs, expiry | lost → `queued`/`failed`; daily expiry | — |
 | **M12 `apps/web`** | student | API calls | never a security boundary; shows missing layers and estimated heights plainly | CSP; no raw HTML from data |
 
 ### Failure modes (answered before building)
@@ -476,8 +483,8 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | M2/M3 | snapshot sha mismatch → worker refuses to start | snapshot missing → health check fails | local reads; per-layer timing logged | tampered snapshot caught by manifest hashes | rare `data_unavailable` failure |
 | M4 | degenerate geometry dropped and counted | — | bounded by 1 km² | — | estimated-height layer, counts in manifest |
 | M6 | missing sources → raises → run fails | library bug → run fails | — | hostile names escaped | failure with reason; no credit spent |
-| M8 | 422 | DB down → 503; Redis down → run stays queued, reaper enqueues | 5 s request timeout | stolen session: one account's blast radius; rate limits | clear error, never a stack trace |
-| M9 | unknown run_id → logged, dropped | SeaweedFS down → 3 upload retries → `failed`, hold released | 300 s hard limit | role limits it to `runs`, `artifacts`, `runs/*` files | progress, then final status |
+| M8 | 422 | DB down → 503 | 5 s request timeout | stolen session: one account's blast radius; rate limits | clear error, never a stack trace |
+| M9 | can't: it only works on rows it claimed | SeaweedFS down → 3 upload retries → `failed`, hold released | 300 s hard limit | role limits it to `runs`, `artifacts`, `runs/*` files | progress, then final status |
 | M11 | — | — | — | — | "Files expired — regenerate" |
 | M12 | client checks are convenience only | tiles down → "map unavailable" message | polling backs off | CSP; React escaping | — |
 
@@ -491,7 +498,7 @@ Each module is a black box: callers depend only on its inputs and outputs.
 |---|---|---|---|
 | B1 | browser → API | untrusted | session auth; CSRF (SameSite=Lax cookie + Origin check on writes); Pydantic + geometry validation; 64 KB cap; rate limits |
 | B2 | API / worker → Postgres | trusted | least-privilege roles; parameterized queries only; constraints as the last line |
-| B3 | API → Redis → worker | internal | payload is `run_id` only; worker re-reads the DB |
+| B3 | API → `runs` table → worker | trusted | the row was validated by the API and the DB constraints; the worker role can't change its inputs (§10.3) |
 | B4 | snapshot build → public data hosts | semi-trusted | HTTPS; host allowlist from manifest; sha256; size caps; geometry validation; text escaped |
 | B5 | API / worker → SeaweedFS | internal | per-service keys scoped to `runs/` |
 | B6 | our exports → student's Rhino / AutoCAD / browser | our output is their input | escaped text; no scripts or external refs in SVG/PDF; no XREFs in DXF |
@@ -502,7 +509,7 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | Component | Data | Who reaches it | If the attacker controls input | If its storage is breached |
 |---|---|---|---|---|
 | API | emails, sessions, project polygons | anyone on the internet (auth past login) | vertex bombs, huge bodies, injection, id enumeration → caps, validation, UUIDs, 404s | emails + argon2 hashes (slow to crack); polygons show where students work (low sensitivity) |
-| Worker | polygons, public data, generated files | Redis jobs only | can't: input is a `run_id` from our own DB | — |
+| Worker | polygons, public data, generated files | nothing: it has no listening port and only reads `runs` | can't: its input is a row from our own DB | — |
 | Snapshot builder | public datasets | operator CLI only | poisoned upstream file → sha256 pin + validation | tampered snapshot → wrong geometry for everyone; caught by manifest hashes at worker start |
 | Web | session cookie | the student | XSS via names → escaping + CSP | — |
 | SeaweedFS | exports (public-data derived) | api (presign), worker (write) | — | low sensitivity; links short-lived |
@@ -515,11 +522,11 @@ Regulation: emails are personal data, so account deletion is supported (§4.3). 
 | Principal | Can | Cannot |
 |---|---|---|
 | DB role `app_api` | read/write own-scoped `users`, `projects`; insert `runs`; insert `usage_events`; read `artifacts`, `sources`, `run_sources` | DDL; update/delete `usage_events`; write `artifacts` |
-| DB role `app_worker` | read `runs`, `projects`, `sources`; update `runs`; insert `artifacts`, `run_sources`, `usage_events` | read `users`; DDL |
+| DB role `app_worker` | read `runs`, `projects`, `sources`; update `runs` (state columns only: status, attempt, missing, error_code, progress, timestamps); insert `artifacts`, `run_sources`, `usage_events` | read `users`; DDL |
 | DB role `migrator` | DDL, Alembic only, never at runtime | — |
 | S3 key `api` | read `runs/*` (to sign) | write, delete |
 | S3 key `worker` | write, delete `runs/*` | anything else |
-| Network | only `web` and `api` ports exposed | Postgres, Redis, SeaweedFS reachable from outside compose |
+| Network | only `web` and `api` ports exposed | Postgres, SeaweedFS reachable from outside compose |
 
 Defense in depth:
 - **Network:** TLS in front of `web` and `api` (§16-14); rate limits.
@@ -533,7 +540,7 @@ Defense in depth:
 
 ```
 browser ──polygon──▶ api ──validate──▶ postgres.projects
-browser ──options──▶ api ──hold (one tx)──▶ postgres.runs ──run_id──▶ redis ──▶ worker
+browser ──options──▶ api ──hold (one tx)──▶ postgres.runs ◀──claim (SKIP LOCKED)── worker
 worker  ──read─────▶ local snapshot (GeoParquet / COG)
 worker  ──files────▶ minio runs/{run_id}/… ──then rows──▶ postgres.artifacts + runs
 browser ──poll─────▶ api ──presign──▶ browser ──signed GET──▶ minio
@@ -558,7 +565,7 @@ browser ──poll─────▶ api ──presign──▶ browser ──si
 | | Build: height chain, width chain, contour interval by unit, sliver removal | every push |
 | **Property-based** (hypothesis) | random valid polygons in coverage → valid output inside boundary; random garbage → 422 code, never an exception | every push |
 | **Golden** (Phase 1+) | fixed site near NJIT + small frozen snapshot subset, both committed → re-open DXF/3DM; compare layers, entity counts, bboxes, sample coordinates (1 mm), units, origin, attribution. Not byte equality (file timestamps). Goldens change only via `make golden-update` + reviewed diff | every push |
-| **Integration** (compose) | happy path; partial (site without zoning coverage); crash once → succeeded; crash 3× → failed + credit back; hard timeout; SeaweedFS down; Redis down at submit → reaper; expiry | every push to main |
+| **Integration** (compose) | happy path; partial (site without zoning coverage); crash once → succeeded; crash 3× → failed + credit back; hard timeout; SeaweedFS down; two workers racing for one run → exactly one claims it; expiry | every push to main |
 | **Security** | cross-user access → 404 on every route; unauthenticated → 401 everywhere except `/health` and `/health/ready`; expired link refused; 100k-vertex polygon rejected < 100 ms; oversized body; rate limit; CSRF Origin check | every push to main |
 | **Performance** | 20 sites ≤ 1 km² across Essex / Hudson → p95 ≤ 60 s on the reference machine (§16-14) | nightly / manual |
 | **Manual acceptance** | Chris, end of Phase 1, in Rhino 8 + AutoCAD: opens clean, units right, layers named, origin near 0,0, contours at real elevations, heights plausible, attribution visible | phase gate |
@@ -595,6 +602,8 @@ Don't start the next phase until the current phase's tests pass.
 | **3** | diagrams 2–5 in 3 presets, SVG/PNG/PDF; field-only layers | diagram goldens; Chris's visual review |
 | **4** | v2, ordered by usage data: LiDAR heights, views, noise, demographics, landmarks, travel times, render-ready context, narrative | — |
 
+**Phase 1 exit (2026-11-11).** Unit and golden tests pass, and Chris has explained M1 and M7 back. The Rhino / AutoCAD sign-off is **pending**: a friend of Chris's is checking the golden site's files. Chris chose to start Phase 2 meanwhile, on a `phase-2` branch stacked on `phase-1`. Phase 1 merges when the sign-off arrives; anything it finds is fixed on `phase-1` first.
+
 **Decision rule for heights.** Phase 1 reports the share of buildings with a measured height on the golden site. If it is under 50%, LiDAR-derived heights move into Phase 3.
 
 **Result (2026-11-07):** in the golden snapshot, 162 of 454 Overture buildings (36%) have a height, and 269 (59%) have neither height nor floors. **LiDAR heights move into Phase 3.** Meanwhile, the height chain adds MOD-IV stories (`BLDG_DESC`) after Overture floors.
@@ -622,7 +631,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 1 | Sites outside Essex + Hudson: reject, or allow with global data (Overture + GLO-30)? Evidence (`docs/research/njit-studio-sites.md`): regular-semester sites found are all in Newark / Jersey City; abroad studios are summer-only. | reject with `out_of_coverage` |
 | 2 | Default export unit | ft |
 | 3 | Does the student also mark a site lot inside the analysis area (draw or click parcels)? | optional `site` polygon; diagrams highlight it |
-| 4 | Auth: library and sign-up rule (any email, or `@njit.edu` only)? | fastapi-users, email + password (argon2), email verification, any email |
+| 4 | Auth: library and sign-up rule (any email, or `@njit.edu` only)? | **resolved 2026-11-11 (Chris):** fastapi-users, email + password (argon2), email verification, any email |
 | 5 | Plan stub numbers | 10 runs / month, 1 km² |
 | 6 | Quota month timezone | calendar month, America/New_York |
 | 7 | Newark-area zoning source and per-municipality coverage | NJGIN Municipal Zoning; missing → `partial` |
@@ -639,5 +648,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 18 | Which field-only layers ship empty (e.g. observed activity, attitudes, sensory, utilities)? | those four |
 | 19 | Postgres row-level security as a second isolation layer? | no in v1; scoped queries + tests |
 | 20 | Downloads: publish the S3 endpoint (behind TLS) so signed links work in the browser, or stream files through the API? | decide in Phase 2; S3 stays internal until then |
-| 21 | Replace ARQ + Redis with a Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED` on `runs`)? Job state would *be* run state: enqueue joins the hold transaction, and orphaned or lost jobs disappear as failure modes. ARQ is in maintenance mode. | keep ARQ (brief); revisit before Phase 2 |
+| 21 | Replace ARQ + Redis with a Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED` on `runs`)? Job state would *be* run state: enqueue joins the hold transaction, and orphaned or lost jobs disappear as failure modes. ARQ is in maintenance mode. | **resolved 2026-11-11 (Chris): Postgres-backed queue.** Redis and ARQ removed (§2, §4.1, §5.4) |
 | 22 | M3 reads every row's geometry and filters near the site in Python (core DuckDB has no geometry functions, and runs need no extensions). Fast on the golden snapshot (0.3 s); is it fast enough on the full Essex + Hudson snapshot? | measure when that snapshot is built; if slow, snapshot format 2 adds bbox columns for row-group pruning |
+| 23 | The first draft's check `(status = 'partial') = (missing non-empty)` rejects expiring a partial run unless expiry erases `missing[]`. Keep the list on expired runs (the check exempts `expired`), or clear it? | keep it: the run page can still say what the expired files contained |
+| 24 | With Redis gone, where do rate-limit counters (S6) live? In the API process is simplest but resets on restart and doesn't span several API instances. | in-process while there is one API instance; move to a Postgres table before running more than one |

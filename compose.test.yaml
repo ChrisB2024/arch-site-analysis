@@ -1,0 +1,8 @@
+# Test-only overlay: publishes Postgres on localhost so `make test-db` can reach it.
+#   docker compose -f compose.yaml -f compose.test.yaml up -d --wait migrate
+# Never used for a real deployment: there the database has no published port (spec §10.3).
+services:
+  db:
+    ports:
+      - "127.0.0.1:55432:5432"
+    networks: [backend, edge]

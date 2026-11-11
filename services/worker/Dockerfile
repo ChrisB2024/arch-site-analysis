@@ -19,4 +19,4 @@ RUN useradd --create-home --uid 10001 app
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 USER app
-CMD ["arq", "worker.main.WorkerSettings"]
+CMD ["python", "-m", "worker.main"]

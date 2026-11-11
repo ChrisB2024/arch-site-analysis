@@ -5,11 +5,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from api import health
-from api.probes import Probe, db_probe, redis_probe, s3_probe
+from api.probes import Probe, db_probe, s3_probe
 from api.settings import get_settings
 
 
@@ -17,16 +16,13 @@ from api.settings import get_settings
 async def _real_dependencies(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     engine = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
-    redis = Redis.from_url(settings.redis_url.get_secret_value())
     app.state.probes = {
         "db": db_probe(engine),
-        "redis": redis_probe(redis),
         "s3": s3_probe(settings),
     }
     try:
         yield
     finally:
-        await redis.aclose()
         await engine.dispose()
 
 

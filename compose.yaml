@@ -26,20 +26,6 @@ services:
       retries: 30
     networks: [backend]
 
-  redis:
-    image: redis:8.8.4-alpine@sha256:c027ae0f677dcf73d74038256f5b88c9ba7b11ccbfae97e96a9f091208d36125
-    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes']
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
-      interval: 5s
-      timeout: 3s
-      retries: 30
-    networks: [backend]
-
   s3:
     image: chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
     entrypoint: ["/bin/sh", "/infra/entrypoint.sh"]
@@ -74,7 +60,6 @@ services:
     build: *build-api
     environment:
       DATABASE_URL: postgresql+asyncpg://app_api:${APP_API_DB_PASSWORD}@db:5432/archimap
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       S3_ENDPOINT_URL: http://s3:8333
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_API_ACCESS_KEY}
@@ -83,7 +68,6 @@ services:
       - "127.0.0.1:8000:8000"
     depends_on:
       migrate: { condition: service_completed_successfully }
-      redis: { condition: service_healthy }
       s3: { condition: service_healthy }
     healthcheck:
       test:
@@ -101,12 +85,12 @@ services:
       context: .
       dockerfile: services/worker/Dockerfile
     environment:
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      # asyncpg DSN for the app_worker role: run state only, no access to users (spec §10.3)
+      DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD}@db:5432/archimap
     depends_on:
       migrate: { condition: service_completed_successfully }
-      redis: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "arq", "--check", "worker.main.WorkerSettings"]
+      test: ["CMD", "python", "-c", "import sys, worker.main as w; sys.exit(not w.alive())"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -120,5 +104,4 @@ networks:
 
 volumes:
   db-data:
-  redis-data:
   s3-data:

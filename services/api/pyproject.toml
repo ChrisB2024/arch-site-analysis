@@ -10,7 +10,6 @@ dependencies = [
     "boto3>=1.43.126",
     "fastapi>=0.162.0",
     "pydantic-settings>=2.16.2",
-    "redis>=5.2,<6",
     "sitekit",
     "sqlalchemy[asyncio]>=2.1.8",
     "uvicorn[standard]>=0.54.0",

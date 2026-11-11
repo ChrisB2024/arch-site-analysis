@@ -9,7 +9,6 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     database_url: SecretStr  # app_api role: no DDL (spec §10.3)
-    redis_url: SecretStr
     s3_endpoint_url: str
     s3_bucket: str
     s3_access_key: SecretStr  # read-only on the bucket (spec §10.3)
