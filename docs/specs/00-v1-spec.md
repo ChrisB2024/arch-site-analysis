@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and width chain, §8 step 4 clipping, §9 M3, §16-22).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §8 step 4 clipping, §9 M3, §16-22).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -403,14 +403,14 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 - Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories). M3 reads the leading number before `S` (`2.5SF` → 2.5, `3SF1UG` → 3); anything else, or 0, is unknown.
 - The DEM's NAD83 / UTM 18N grid is used as WGS 84 / UTM 18N, unshifted. PROJ's default NAD83 → WGS 84 transformation (EPSG:1188) is a null shift too; the ~1 m datum difference is below the building and road data's accuracy, and it avoids resampling the DEM.
 
-**Fallback chains** (values are drafts for Chris to set):
+**Fallback chains** (road widths and the 3.2 m floor height are still drafts for Chris to set):
 
 | What | Chain | Recorded as |
 |---|---|---|
-| Building height | Overture `height` → `num_floors` × 3.2 m → MOD-IV stories (`BLDG_DESC`) × 3.2 m → default by MOD-IV property class → 6 m | `height_source` ∈ `measured, floors, class_default, fallback` |
-| Road width | Overture `width_rules` (only a rule covering the whole segment) → class default (motorway 22, primary 15, secondary 12, tertiary 10, residential 9, service 5 m). Overture has no lane counts. | `width_source` |
-| Contours | DEM smoothed (Gaussian σ = 2 m); interval 1 m (unit m) or 2 ft (unit ft); every 5th is major | — |
-| Terrain mesh | 2 m grid, clipped to boundary | — |
+| Building height | Overture `height` → floors × 3.2 m (Overture `num_floors`, else MOD-IV stories from `BLDG_DESC`) → median measured height of the site's buildings in the same MOD-IV property class (needs ≥ 5 measured) → median of all the site's measured buildings (≥ 5) → 6 m. Decided by Chris 2026-11-10: estimates follow what is typical around the site, not a fixed table. | `height_source` ∈ `measured, floors, class_median, area_median, fallback`; the last three are "estimated" |
+| Road width | Overture `width_rules` (only a rule covering the whole segment) → class default (motorway 22, trunk 18, primary 15, secondary 12, tertiary 10, residential / unclassified / living street 9, service 5 m). Overture has no lane counts. Footways, rail, water and tunnels get a centerline but no surface. | `measured` or `class_default`, counted in the manifest |
+| Contours | DEM smoothed (Gaussian σ = 2 m); interval 1 m (unit m) or 2 ft (unit ft); every 5th is major; lines simplified to 5 cm | — |
+| Terrain mesh | 2 m grid, cut exactly at the boundary (cut cells are kept whatever their size, so the edge has no notches) | — |
 | Building base | minimum DEM elevation under the footprint | — |
 
 ---
