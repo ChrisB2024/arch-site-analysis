@@ -11,8 +11,9 @@ COPY packages/sitekit packages/sitekit
 COPY services/worker services/worker
 # Every workspace member's pyproject must exist for uv to read the lock.
 COPY services/api/pyproject.toml services/api/pyproject.toml
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --package archimap-worker
+# No cache mount: Railway requires one tagged with a literal service id, and the API image
+# is built by two services. The layer cache still skips this step when uv.lock is unchanged.
+RUN uv sync --frozen --no-dev --no-editable --no-cache --package archimap-worker
 
 FROM python:3.13.18-slim-trixie@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc
 # rasterio's bundled GDAL needs libexpat, which the slim image leaves out.
@@ -20,6 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 app
 COPY --from=build /app/.venv /app/.venv
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+# The data snapshot (spec §7), read-only. The local stack mounts its own over it.
+COPY packages/sitekit/tests/golden/washington-park/snapshot /snapshot
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 SNAPSHOT_DIR=/snapshot
 USER app
 CMD ["python", "-m", "worker.main"]

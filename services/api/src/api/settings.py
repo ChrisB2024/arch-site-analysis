@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     # verified at sign-up, so nobody has to fish a link out of the log. Never set this
     # where strangers can sign up: it lets anyone claim any email address.
     skip_email_verification: bool = False
+    # Hosted (spec S12): the secret the web app's proxy adds to every request. When set,
+    # requests without it are refused, and the client address the proxy forwards is
+    # trusted for rate limits.
+    proxy_secret: SecretStr | None = None
+    # How S3 URLs name the bucket: "virtual" for Railway Buckets, "auto" for SeaweedFS.
+    s3_addressing_style: Literal["auto", "virtual", "path"] = "auto"
+    # Spec S6. Off only for tests that sign up hundreds of students from one address.
+    rate_limits: bool = True
 
 
 @lru_cache

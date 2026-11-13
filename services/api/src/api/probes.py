@@ -32,7 +32,12 @@ def s3_probe(settings: Settings) -> Probe:
         region_name=settings.s3_region,
         aws_access_key_id=settings.s3_access_key.get_secret_value(),
         aws_secret_access_key=settings.s3_secret_key.get_secret_value(),
-        config=Config(connect_timeout=2, read_timeout=2, retries={"max_attempts": 1}),
+        config=Config(
+            s3={"addressing_style": settings.s3_addressing_style},
+            connect_timeout=2,
+            read_timeout=2,
+            retries={"max_attempts": 1},
+        ),
     )
 
     async def check() -> None:

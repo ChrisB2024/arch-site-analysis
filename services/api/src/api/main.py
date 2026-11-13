@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from api import auth, coverage, errors, health, lots, projects, runs, storage, usage
+from api import auth, coverage, edge, errors, health, lots, projects, runs, storage, usage
 from api.probes import Probe, db_probe, s3_probe
 from api.settings import Settings, get_settings
 from sitekit.extent import data_area
@@ -128,6 +128,8 @@ def create_app(
         return await call_next(request)
 
     app.add_middleware(BodyCap)
+    # Outermost: refuse direct traffic and count requests before any body is read.
+    edge.install(app, settings)
 
     users, backend = auth.build(cookie_secure=settings.cookie_secure)
     app.state.current_user = users.current_user(active=True, verified=True)

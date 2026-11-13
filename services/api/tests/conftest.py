@@ -57,6 +57,30 @@ def files() -> Files:
     return Files()
 
 
+def settings_for(**changes) -> Settings:
+    """Settings for an app against the test database, with any field changed."""
+    return Settings(
+        **{
+            "database_url": f"postgresql+asyncpg://app_api:{os.environ['APP_API_DB_PASSWORD']}@{ADDR}/archimap",
+            "s3_endpoint_url": "http://unused",
+            "s3_bucket": "unused",
+            "s3_access_key": "unused",
+            "s3_secret_key": "unused",
+            "snapshot_dir": GOLDEN / "snapshot",
+            "auth_secret": "t" * 32,
+            "web_origin": ORIGIN,
+            "rate_limits": False,
+        }
+        | changes
+    )
+
+
+@pytest.fixture
+def make_settings() -> Callable[..., Settings]:
+    """`make_settings(rate_limits=True)`: the test settings with fields changed."""
+    return settings_for
+
+
 @pytest.fixture
 def client(outbox: Outbox, files: Files) -> Iterator[TestClient]:
     settings = Settings(
@@ -68,6 +92,7 @@ def client(outbox: Outbox, files: Files) -> Iterator[TestClient]:
         snapshot_dir=GOLDEN / "snapshot",
         auth_secret="t" * 32,
         web_origin=ORIGIN,
+        rate_limits=False,  # every test signs up students from the same address
     )
     app = create_app(probes={}, settings=settings, mailer=outbox, store=files)
     # https, because the session cookie is Secure and would not be sent back over http.

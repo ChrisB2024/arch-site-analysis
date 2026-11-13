@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -66,6 +66,8 @@ What one run gives the student:
 | Files in MinIO | **SeaweedFS** (S3-compatible, Apache-2.0) | MinIO stopped publishing community images; storage code speaks plain S3, so the store can change again by config |
 | MapLibre GL v5 | **MapLibre GL 6** | every v5 release has a critical XSS sanitizer bypass (GHSA-jrc7-96c5-q579), fixed only in 6.4.1+ |
 | (Postgres version unstated) | Postgres 18 + PostGIS 3.6 (`imresamu/postgis`) | current stable; the official `postgis/postgis` images are amd64-only, this multi-arch build runs the same image on Apple Silicon and CI |
+| (hosting unstated) | **Railway** for the API, worker, Postgres + PostGIS and file storage; **Vercel** for the web app (Chris, 2026-11-12, §16-14) | stop running everything on the laptop; each half on a host built for it |
+| Files in SeaweedFS (row above) | hosted: a **Railway Bucket** (private, S3-compatible); SeaweedFS stays for the local stack | nothing to run or back up; storage code still speaks plain S3. Cost: one read-write key for API and worker (§10.3) |
 | Job queue | ARQ + Redis (brief, Phase 0) → **the `runs` table** (Phase 2, Chris 2026-11-11) | the job and the run are one row: submitting *is* enqueueing, so a run can't exist without its job or the reverse; Redis and ARQ (maintenance mode) are removed |
 
 ---
@@ -118,7 +120,9 @@ Rules the code must never break. Each has at least one test in §12.
 - **S3 Validation.** All input is validated at the API boundary: polygons (§5.2), names, enums, sizes. A validation failure returns 422 with a code, never a 500.
 - **S4 No user-controlled paths.** Storage keys are built only from server-generated ids. User input never reaches a file path, URL or shell.
 - **S5 Downloads** are streamed through the API to the logged-in owner only, and only for `succeeded` / `partial` runs. The file store is never reachable from a browser, so there is no link to leak or expire (resolved 2026-11-11, §16-20).
-- **S6 Rate limits** per user and per IP on run submission and auth routes. Counters live in the API process (default, §16-24).
+- **S6 Rate limits** per user and per IP on run submission and auth routes, and per session on the lot routes (numbers: §16-39). Over a limit: 429 `rate_limited` with `Retry-After`. Counters live in the API process (default, §16-24).
+- **S11 No shared caching.** The web app is served through a CDN that honours the origin's cache headers. Every API response carries `Cache-Control: no-store` unless the route sets its own, so one student's data can never be cached and served to another.
+- **S12 One way in.** Hosted, the API has a public address, but answers only requests forwarded by the web app's proxy, which adds a shared secret (`X-Archimap-Proxy`). Anything else is 403 `direct_access`, except `/health` and `/health/ready` for the host's checks. Only behind that secret does the API trust the client address the proxy forwards, for S6.
 - **S7 Secrets** come from the environment and are never logged. Each service gets least-privilege credentials (§10.3).
 - **S8 Untrusted text.**
   - Remote data and our own exports are untrusted text: names are escaped before entering SVG/DXF/PDF.
@@ -551,11 +555,12 @@ Each module is a black box: callers depend only on its inputs and outputs.
 
 | # | Crossing | Trust | Controls |
 |---|---|---|---|
-| B1 | browser → API | untrusted | session auth; CSRF (SameSite=Lax cookie + Origin check on writes); Pydantic + geometry validation; 64 KB cap; rate limits |
+| B1 | browser → API | untrusted | session auth; CSRF (SameSite=Lax cookie + Origin check on writes); Pydantic + geometry validation; 64 KB cap; rate limits; hosted, only through the web app's proxy (S12) |
+| B1a | web app proxy (Vercel) → API (Railway) | trusted once the secret matches | shared secret header (S12); TLS both ways; `Cache-Control: no-store` (S11) |
 | B2 | API / worker → Postgres | trusted | least-privilege roles; parameterized queries only; constraints as the last line |
 | B3 | API → `runs` table → worker | trusted | the row was validated by the API and the DB constraints; the worker role can't change its inputs (§10.3) |
 | B4 | snapshot build → public data hosts | semi-trusted | HTTPS; host allowlist from manifest; sha256; size caps; geometry validation; text escaped |
-| B5 | API / worker → SeaweedFS | internal | per-service keys scoped to `runs/` |
+| B5 | API / worker → file store | internal | local: per-service SeaweedFS keys scoped to `runs/`. Hosted: the Railway Bucket's one key, over TLS (§10.3) |
 | B6 | our exports → student's Rhino / AutoCAD / browser | our output is their input | escaped text; no scripts or external refs in SVG/PDF; no XREFs in DXF |
 | B7 | browser → OpenFreeMap tiles | third party | CSP allowlist; tiles never reach the API |
 
@@ -578,10 +583,10 @@ Regulation: emails are personal data, so account deletion is supported (§4.3). 
 |---|---|---|
 | DB role `app_api` | read/write own-scoped `users`, `projects`; read/insert/delete `sessions`; insert `runs`; insert `usage_events`; read `artifacts`, `sources`, `run_sources` | DDL; update/delete `usage_events`; write `artifacts` |
 | DB role `app_worker` | read `runs`, `projects`, `sources`; update `runs` (state columns only: status, attempt, missing, error_code, progress, timestamps); insert `artifacts`, `run_sources`, `usage_events`, `sources` (mirrors the snapshot's source versions at start-up) | read `users`; DDL |
-| DB role `migrator` | DDL, Alembic only, never at runtime | — |
-| S3 key `api` | read `runs/*` (to sign) | write, delete |
+| DB role `migrator` | DDL, Alembic only, never at runtime. Hosted, migrations run in their own one-shot `migrate` service, so no running service holds these credentials | — |
+| S3 key `api` | read `runs/*` (to stream downloads) | write, delete. **Hosted gap:** a Railway Bucket has one read-write key, so the API's key can also write and delete. The API's code never does; revisit if buckets gain scoped keys (§16-41) |
 | S3 key `worker` | write, delete `runs/*` | anything else |
-| Network | only `web` and `api` ports exposed | Postgres, SeaweedFS reachable from outside compose |
+| Network | local: only `web` and `api` ports exposed. Hosted: only the web app (Vercel) and the API's domain (Railway, S12) are public | local: Postgres, SeaweedFS reachable from outside compose. Hosted: Postgres, worker, `migrate` reachable from outside Railway's private network |
 
 Defense in depth:
 - **Network:** TLS in front of `web` and `api` (§16-14); rate limits.
@@ -700,7 +705,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 11 | Contour interval | 1 m / 2 ft, major every 5th |
 | 12 | The 3 style presets: names and look | Chris designs them in Phase 3 |
 | 13 | A1 targets | 50% activation, 30% retention |
-| 14 | Where it runs for real students (VPS? reference machine for the 60 s test?) and TLS setup | local compose only until Phase 2 ends |
+| 14 | Where it runs for real students (VPS? reference machine for the 60 s test?) and TLS setup | **resolved 2026-11-12 (Chris): Railway + Vercel** (§2). TLS from both hosts. The 60 s test runs on the Railway worker. How-to: `docs/deploying.md` |
 | 15 | ODbL: are DXF/3DM exports Produced Works or Derivative Databases? | treat as possibly derivative: label exported data "available under ODbL" in every file |
 | 16 | 30-day file retention OK? | yes |
 | 17 | AutoCAD available for the Phase 1 check? | NJIT Autodesk education license |
@@ -724,6 +729,10 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 35 | §5.6: the lots live in the API's memory, built at start-up. Fine for the golden snapshot (under 1,000 lots). The full Essex + Hudson snapshot has a few hundred thousand: how long does start-up take and how much memory does it hold? | in memory; measure when that snapshot is built. If too heavy, load the lots into PostGIS instead |
 | 36 | §5.6: how much to include around a lot. White asks for three to four blocks of neighborhood context; Newark's blocks run 250 to 600 ft. | 250 / 500 / 1,000 ft, starting at 500. Ask the first student which they used |
 | 37 | §5.6: the rule that learns a street's map name (60% of at least 3 lots, 20 m reach) is tuned on the golden snapshot, where it finds exactly two: Broad Street (43 lots the tax records put on MAYOR GIBSON) and Dr. Martin Luther King Jr. Boulevard (59 on ML KING BLVD). Does it hold across two counties? | keep it; review its output when the full snapshot is built |
+| 38 | Hosted sign-up with no mail provider (§16-25): print verification links to the API log (Chris forwards them), or skip verification? Skipping lets anyone with the URL claim any email address. | log the links (`MAIL_MODE=console`); skipping stays local-only |
+| 39 | S6 numbers. | per IP, set high enough for a studio logging in together from one campus address: log-in 30 per 5 min; sign-up 30 per hour; reset and verify-token requests 10 per hour; other auth posts 60 per hour. Per session (per IP when logged out): run submit and retry 30 per hour; lot search and map 120 per minute; lot outline 60 per minute. Tune with real use |
+| 40 | Deploying: upload from the CLI (`railway up`, `vercel deploy`) or deploy on every push to GitHub? Auto-deploy wants a branch that is always releasable, and Phase 1 and 2 are not on `main` yet. | the CLI, until `main` holds Phase 2 |
+| 41 | Hosted, the API holds the bucket's read-write key (§10.3). Accept it, or keep separate keys by running SeaweedFS on Railway too? | accept it for v1: one fewer service to run; nothing in the API writes files |
 
 ---
 
