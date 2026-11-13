@@ -1,5 +1,5 @@
-"""Claim / heartbeat / commit contract (spec §4.1, §4.2, T4, T5) against the real database
-(`make test-db`).
+"""Claim / heartbeat / commit contract and the sweep (spec §4.1, §4.2, T4, T5), against the
+real database (`make test-db`).
 
 The functions run as the `app_worker` role, exactly as they will in the worker. The tests
 set up and inspect data as the schema owner.
@@ -14,8 +14,9 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import pytest
 
-from worker import runs
+from worker import runs, sweep
 from worker.runs import Claimed, Stored
+from worker.storage import MemoryStore
 
 ADDR = os.environ.get("TEST_DB_ADDR")
 needs_db = pytest.mark.skipif(ADDR is None, reason="needs Postgres: run `make test-db`")
@@ -119,10 +120,11 @@ def scenario(test):
             world = World(own)
             try:
                 # The queue is shared by every test in the suite: empty it first, so
-                # "the oldest queued run" is one this test made.
+                # "the oldest queued run" is one this test made, and so the sweep finds
+                # only this test's running runs.
                 await own.execute(
                     "UPDATE runs SET status = 'failed', error_code = 'test_cleanup', "
-                    "finished_at = now() WHERE status = 'queued'"
+                    "finished_at = now() WHERE status IN ('queued', 'running')"
                 )
                 await test(world)
             finally:
@@ -335,3 +337,135 @@ async def test_a_stale_worker_cannot_fail_the_run(w: World) -> None:
     assert await runs.fail(stale, run_id, first.attempt, "timeout") is False
     assert (await w.run(run_id))["status"] == "running"
     assert await w.events(run_id) == []
+
+
+# --- the sweep: lost runs (spec §4.1) ----------------------------------------------------------
+
+
+async def quiet(w: World, run_id: uuid.UUID, seconds: int = 31) -> None:
+    """The run's worker has said nothing for `seconds`."""
+    await w.own.execute(
+        "UPDATE runs SET heartbeat_at = now() - make_interval(secs => $2) WHERE id = $1",
+        run_id,
+        seconds,
+    )
+
+
+@scenario
+async def test_a_run_whose_worker_went_quiet_goes_back_to_the_queue(w: World) -> None:
+    run_id = await w.queued()
+    conn = await w.worker()
+    claimed = await runs.claim(conn)
+    await runs.heartbeat(conn, run_id, claimed.attempt, 60)
+    await quiet(w, run_id)
+    assert await sweep.reap(conn) == (1, 0)
+    row = await w.run(run_id)
+    assert (row["status"], row["attempt"], row["progress"]) == ("queued", 1, 0)
+    assert (await runs.claim(conn)).attempt == 2
+    assert await w.events(run_id) == []  # still charged: it will run again
+
+
+@scenario
+async def test_a_run_with_a_recent_heartbeat_is_left_alone(w: World) -> None:
+    run_id = await w.queued()
+    conn = await w.worker()
+    await runs.claim(conn)
+    await quiet(w, run_id, seconds=20)
+    assert await sweep.reap(conn) == (0, 0)
+    assert (await w.run(run_id))["status"] == "running"
+
+
+@scenario
+async def test_a_run_lost_on_its_last_attempt_fails_and_is_free(w: World) -> None:
+    run_id = await w.queued()
+    conn = await w.worker()
+    for _ in range(3):
+        await runs.claim(conn)
+        await quiet(w, run_id)
+        await sweep.reap(conn)
+    row = await w.run(run_id)
+    assert (row["status"], row["error_code"], row["attempt"]) == ("failed", "worker_lost", 3)
+    assert row["finished_at"] is not None
+    assert await w.events(run_id) == ["run_released"]
+
+
+@scenario
+async def test_a_slow_worker_finds_its_run_gone_and_commits_nothing(w: World) -> None:
+    run_id = await w.queued()
+    slow = await w.worker()
+    claimed = await runs.claim(slow)
+    await quiet(w, run_id)
+    await sweep.reap(await w.worker())
+    assert await runs.heartbeat(slow, run_id, claimed.attempt, 90) is False
+    done = await runs.complete(slow, run_id, claimed.attempt, artifacts=[stored()], sources=[])
+    assert done is False
+    assert (await w.run(run_id))["status"] == "queued"
+
+
+@scenario
+async def test_two_workers_sweeping_at_once_move_a_lost_run_once(w: World) -> None:
+    run_id = await w.queued()
+    await runs.claim(await w.worker())
+    await quiet(w, run_id)
+    both = await asyncio.gather(sweep.reap(await w.worker()), sweep.reap(await w.worker()))
+    assert sorted(both) == [(0, 0), (1, 0)]
+    assert (await w.run(run_id))["status"] == "queued"
+
+
+# --- the sweep: expired runs (spec §4.1) -------------------------------------------------------
+
+
+async def finished(
+    w: World, conn: asyncpg.Connection, files: MemoryStore, days_ago: int, missing=()
+) -> uuid.UUID:
+    """A run that finished `days_ago` days ago, with its two files in `files`."""
+    run_id = await w.queued()
+    claimed = await runs.claim(conn)
+    made = [stored("dxf"), stored("3dm")]
+    for f in made:
+        files.put(f"runs/{run_id}/{f.id}.{f.kind}", b"file")
+    await runs.complete(conn, run_id, claimed.attempt, artifacts=made, sources=[], missing=missing)
+    await w.own.execute(
+        "UPDATE runs SET finished_at = now() - make_interval(days => $2) WHERE id = $1",
+        run_id,
+        days_ago,
+    )
+    return run_id
+
+
+async def artifacts(w: World, run_id: uuid.UUID) -> int:
+    return await w.own.fetchval("SELECT count(*) FROM artifacts WHERE run_id = $1", run_id)
+
+
+@scenario
+async def test_a_run_finished_30_days_ago_loses_its_files_then_expires(w: World) -> None:
+    conn, files = await w.worker(), MemoryStore()
+    run_id = await finished(w, conn, files, days_ago=31, missing=("zoning",))
+    assert await sweep.expire(conn, files) >= 1
+    row = await w.run(run_id)
+    assert row["status"] == "expired"
+    assert json.loads(row["missing"]) == ["zoning"]  # still says what was delivered
+    assert not [key for key in files.files if key.startswith(f"runs/{run_id}/")]
+    assert await artifacts(w, run_id) == 0
+
+
+@scenario
+async def test_a_run_finished_29_days_ago_keeps_its_files(w: World) -> None:
+    conn, files = await w.worker(), MemoryStore()
+    run_id = await finished(w, conn, files, days_ago=29)
+    await sweep.expire(conn, files)
+    assert (await w.run(run_id))["status"] == "succeeded"
+    assert len(files.files) == 2 and await artifacts(w, run_id) == 2
+
+
+@scenario
+async def test_files_that_cannot_be_deleted_leave_the_run_as_it_was(w: World) -> None:
+    class Refusing(MemoryStore):
+        def delete(self, key: str) -> None:
+            raise OSError("storage unreachable")
+
+    conn, files = await w.worker(), Refusing()
+    run_id = await finished(w, conn, files, days_ago=31)
+    await sweep.expire(conn, files)
+    assert (await w.run(run_id))["status"] == "succeeded"
+    assert await artifacts(w, run_id) == 2

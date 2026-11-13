@@ -8,7 +8,8 @@ from pathlib import Path
 import asyncpg
 import pytest
 
-from worker import job, main
+from worker import job, main, sweep
+from worker.storage import MemoryStore
 
 
 class FakeConn:
@@ -33,7 +34,7 @@ def fast(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(main, "ALIVE_FILE", tmp_path / "alive")
 
 
-def serve_with(monkeypatch: pytest.MonkeyPatch, connections: list) -> list:
+def serve_with(monkeypatch: pytest.MonkeyPatch, connections: list, store=None) -> list:
     """Run the loop against a scripted series of connection attempts, then stop it."""
     handed_out = []
 
@@ -51,7 +52,7 @@ def serve_with(monkeypatch: pytest.MonkeyPatch, connections: list) -> list:
             return nxt
 
         monkeypatch.setattr(main.asyncpg, "connect", connect)
-        await asyncio.wait_for(main.serve("postgresql://x", stop), timeout=5)
+        await asyncio.wait_for(main.serve("postgresql://x", stop, store=store), timeout=5)
 
     asyncio.run(run())
     return handed_out
@@ -81,6 +82,18 @@ def test_a_lost_connection_is_closed_and_replaced(monkeypatch: pytest.MonkeyPatc
     assert second.calls == 2
 
 
+def test_each_connection_sweeps_first_then_once_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    swept = []
+
+    async def fake_sweep(conn: FakeConn, store: MemoryStore) -> None:
+        swept.append(conn)
+
+    monkeypatch.setattr(main.sweep, "sweep", fake_sweep)
+    conns = serve_with(monkeypatch, [FakeConn(fail_after=3), FakeConn(fail_after=3)], MemoryStore())
+    assert swept == conns  # once each: the next sweep would be a minute later
+
+
 def test_the_limits_match_the_spec() -> None:
     assert job.HARD_TIMEOUT_S == 300
     assert job.HEARTBEAT_S * 3 <= 30  # three missed heartbeats before a run counts as lost
+    assert sweep.LOST_AFTER_S == 30 and sweep.EVERY_S == 60 and sweep.EXPIRE_AFTER_DAYS == 30

@@ -17,6 +17,8 @@ from sitekit.sources.snapshot import Snapshot, SnapshotError, fetch
 class Store(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
 
+    def delete(self, key: str) -> None: ...  # an expired run's files (spec §4.1)
+
 
 class S3Store:
     """The worker's own key: it can write to the one bucket and nothing else (§10.3)."""
@@ -45,6 +47,11 @@ class S3Store:
         """Hosted, the published data snapshot is read from here at start-up (spec §7)."""
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
+    def delete(self, key: str) -> None:
+        """Deleting a key that is already gone succeeds, so an interrupted expiry can
+        simply run again."""
+        self.client.delete_object(Bucket=self.bucket, Key=key)
+
 
 class MemoryStore:
     """For tests: keeps the files in a dict."""
@@ -57,6 +64,9 @@ class MemoryStore:
 
     def get(self, key: str) -> bytes:
         return self.files[key]
+
+    def delete(self, key: str) -> None:
+        self.files.pop(key, None)
 
 
 def open_snapshot(get: Callable[[str], bytes], env: Mapping[str, str] = os.environ) -> Snapshot:

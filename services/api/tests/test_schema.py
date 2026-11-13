@@ -303,7 +303,9 @@ DENIED = [
         "idempotency_key) VALUES (gen_random_uuid(), gen_random_uuid(), '{}', 'x', 'x', 'x')",
     ),
     ("app_worker", "UPDATE projects SET name = 'x'"),
-    ("app_worker", "DELETE FROM artifacts"),
+    ("app_worker", "SELECT sha256 FROM artifacts"),  # expiry reads storage keys only
+    ("app_worker", "UPDATE artifacts SET bytes = 1"),
+    ("app_worker", "DELETE FROM run_sources"),
     ("app_worker", "UPDATE usage_events SET kind = 'run_released'"),
     ("app_worker", "CREATE TABLE loot (x int)"),
 ]
@@ -319,6 +321,9 @@ ALLOWED = [
     ("app_worker", "UPDATE runs SET heartbeat_at = now() WHERE false"),
     ("app_worker", "UPDATE runs SET status = 'running', attempt = attempt + 1 WHERE false"),
     ("app_worker", "INSERT INTO usage_events (kind) VALUES ('run_charged')"),
+    # Expiry (spec §4.1): read an expired run's storage keys, then delete its artifacts.
+    ("app_worker", "SELECT run_id, storage_key FROM artifacts WHERE false"),
+    ("app_worker", "DELETE FROM artifacts WHERE false"),
 ]
 
 

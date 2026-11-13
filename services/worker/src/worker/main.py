@@ -8,20 +8,25 @@ Each pass of the loop:
 2. marks itself alive (the container health check reads the file's age),
 3. claims one queued run, if there is one, and carries it to a final state (`job.work`).
 
+Once a minute, between passes, it also sweeps (`sweep.py`): runs whose worker was lost go
+back to the queue, and runs finished 30 days ago expire.
+
 The role this connects as, `app_worker`, can read runs and projects and update a run's
 state columns, and nothing else (spec §10.3).
 """
 
 import asyncio
 import logging
+import math
 import os
 import signal
+import time
 from pathlib import Path
 
 import asyncpg
 
 from sitekit.sources.snapshot import Snapshot
-from worker import job, runs
+from worker import job, runs, sweep
 from worker.storage import S3Store, Store, open_snapshot
 
 POLL_S = 1.0  # how often an idle worker looks for a queued run (spec §5.4)
@@ -68,7 +73,12 @@ async def serve(
         try:
             if snapshot is not None:
                 await job.mirror_sources(conn, snapshot)
+            swept_at = -math.inf
             while not stop.is_set():
+                # Housekeeping between runs (spec §4.1): lost runs, then expired ones.
+                if store is not None and time.monotonic() - swept_at >= sweep.EVERY_S:
+                    await sweep.sweep(conn, store)
+                    swept_at = time.monotonic()
                 if not await tick(conn, snapshot, store):
                     await _sleep(stop, POLL_S)
         except (OSError, asyncpg.PostgresError):
