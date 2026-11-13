@@ -13,6 +13,7 @@ caught at worker start).
 import datetime
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -129,6 +130,31 @@ def build(
     }
     (out_dir / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
     return manifest
+
+
+def fetch(dest: Path, read: Callable[[str], bytes], *, manifest_sha256: str) -> "Snapshot":
+    """Copy a published snapshot into `dest`, then open it (hosted: spec §2, §7).
+
+    `read(name)` returns one of the snapshot's files from wherever it was published, e.g.
+    the bucket. The manifest must match `manifest_sha256`, which the deployment pins, and
+    `Snapshot.open` then checks every file against the manifest: a file changed in storage
+    stops the service from starting instead of reaching anyone's drawing.
+    """
+    want = manifest_sha256.strip().lower()
+    local = dest / MANIFEST
+    if local.is_file() and sha256(local) == want:
+        return Snapshot.open(dest)  # already here, e.g. after a restart on the same disk
+    raw = read(MANIFEST)
+    if hashlib.sha256(raw).hexdigest() != want:
+        raise SnapshotError("the published manifest doesn't match its pinned sha256")
+    manifest = json.loads(raw)
+    dest.mkdir(parents=True, exist_ok=True)
+    local.unlink(missing_ok=True)
+    for entry in manifest["layers"].values():
+        name = Path(entry["file"]).name  # a bare file name: never a path out of `dest`
+        (dest / name).write_bytes(read(name))
+    local.write_bytes(raw)  # last, so a half-finished copy is never taken for a whole one
+    return Snapshot.open(dest)
 
 
 def verify(snapshot_dir: Path) -> dict:

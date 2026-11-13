@@ -42,6 +42,54 @@ def test_missing_file_is_refused(tmp_path: Path) -> None:
         snapshot.verify(copy)
 
 
+# --- fetching a published snapshot (hosted: spec §2, §7) ----------------------------------
+
+
+class Published:
+    """The golden snapshot as if in the bucket: `read` serves its files and counts reads."""
+
+    def __init__(self, changes: dict[str, bytes] | None = None) -> None:
+        self.files = {p.name: p.read_bytes() for p in (GOLDEN / "snapshot").iterdir()}
+        self.files.update(changes or {})
+        self.reads: list[str] = []
+
+    def read(self, name: str) -> bytes:
+        self.reads.append(name)
+        return self.files[name]
+
+
+PINNED = snapshot.sha256(GOLDEN / "snapshot" / snapshot.MANIFEST)
+
+
+def test_fetch_copies_and_opens_the_pinned_snapshot(tmp_path: Path) -> None:
+    store = Published()
+    opened = snapshot.fetch(tmp_path / "s", store.read, manifest_sha256=PINNED)
+    assert opened.label == "golden-washington-park@2026.11"
+    assert sorted(store.reads) == sorted(store.files)
+
+
+def test_fetch_refuses_a_manifest_that_isnt_the_pinned_one(tmp_path: Path) -> None:
+    other = (GOLDEN / "snapshot" / snapshot.MANIFEST).read_bytes().replace(b"2026.11", b"2026.12")
+    store = Published({snapshot.MANIFEST: other})
+    with pytest.raises(snapshot.SnapshotError, match="pinned"):
+        snapshot.fetch(tmp_path / "s", store.read, manifest_sha256=PINNED)
+    assert not (tmp_path / "s").exists()  # nothing written before the check
+
+
+def test_fetch_refuses_a_file_changed_in_storage(tmp_path: Path) -> None:
+    roads = (GOLDEN / "snapshot" / "roads.parquet").read_bytes()
+    store = Published({"roads.parquet": roads[:-1] + bytes([roads[-1] ^ 0xFF])})
+    with pytest.raises(snapshot.SnapshotError, match="roads"):
+        snapshot.fetch(tmp_path / "s", store.read, manifest_sha256=PINNED)
+
+
+def test_fetch_reads_nothing_when_the_snapshot_is_already_there(tmp_path: Path) -> None:
+    snapshot.fetch(tmp_path / "s", Published().read, manifest_sha256=PINNED)
+    again = Published()
+    snapshot.fetch(tmp_path / "s", again.read, manifest_sha256=PINNED.upper())
+    assert again.reads == []
+
+
 def test_build_refuses_a_non_empty_directory(tmp_path: Path) -> None:
     (tmp_path / "old.txt").write_text("x")
     with pytest.raises(snapshot.SnapshotError, match="immutable"):

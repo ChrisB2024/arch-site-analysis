@@ -21,8 +21,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 app
 COPY --from=build /app/.venv /app/.venv
-# The data snapshot (spec §7), read-only. The local stack mounts its own over it.
-COPY packages/sitekit/tests/golden/washington-park/snapshot /snapshot
+# Where the data snapshot lives (spec §7): the local stack mounts one here read-only;
+# hosted, SNAPSHOT_KEY names a published one that start-up fetches from the bucket.
+RUN install -d -o app /snapshot
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 SNAPSHOT_DIR=/snapshot
 USER app
 CMD ["python", "-m", "worker.main"]

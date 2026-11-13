@@ -19,7 +19,6 @@ from api.probes import Probe, db_probe, s3_probe
 from api.settings import Settings, get_settings
 from sitekit.extent import data_area
 from sitekit.lots import LotIndex
-from sitekit.sources.snapshot import Snapshot
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 MAX_BODY_BYTES = 64 * 1024  # spec §5.3
@@ -92,7 +91,7 @@ def create_app(
         app.state.store = store or storage.S3Reader(settings)
         # Opening verifies every file against the manifest: a tampered or half-copied
         # snapshot stops the API from starting (spec §9 failure modes).
-        app.state.snapshot = Snapshot.open(settings.snapshot_dir)
+        app.state.snapshot = storage.open_snapshot(settings, app.state.store)
         # Where projects may be drawn: only where a run will find data (spec §5.2).
         app.state.coverage = data_area(app.state.snapshot)
         # The tax lots a student can pick as their site, held in memory (spec §5.6, §16-35).

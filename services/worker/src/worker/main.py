@@ -22,7 +22,7 @@ import asyncpg
 
 from sitekit.sources.snapshot import Snapshot
 from worker import job, runs
-from worker.storage import S3Store, Store
+from worker.storage import S3Store, Store, open_snapshot
 
 POLL_S = 1.0  # how often an idle worker looks for a queued run (spec §5.4)
 RECONNECT_S = 5.0
@@ -91,9 +91,10 @@ async def _main() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
+    store = S3Store()
     # Opening verifies every file against the manifest (spec §9 failure modes).
-    snapshot = Snapshot.open(Path(os.environ["SNAPSHOT_DIR"]))
-    await serve(os.environ["DATABASE_URL"], stop, snapshot, S3Store())
+    snapshot = open_snapshot(store.get)
+    await serve(os.environ["DATABASE_URL"], stop, snapshot, store)
 
 
 def alive() -> bool:

@@ -24,8 +24,9 @@ COPY --from=build /app/.venv /app/.venv
 COPY services/api/alembic.ini /app/services/api/alembic.ini
 COPY services/api/alembic /app/services/api/alembic
 COPY --chmod=755 services/api/start.sh /app/services/api/start.sh
-# The data snapshot (spec §7), read-only. The local stack mounts its own over it.
-COPY packages/sitekit/tests/golden/washington-park/snapshot /snapshot
+# Where the data snapshot lives (spec §7): the local stack mounts one here read-only;
+# hosted, SNAPSHOT_KEY names a published one that start-up fetches from the bucket.
+RUN install -d -o app /snapshot
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 SNAPSHOT_DIR=/snapshot
 WORKDIR /app/services/api
 USER app

@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -16,9 +16,12 @@ class Settings(BaseSettings):
     s3_access_key: SecretStr  # read-only on the bucket (spec §10.3)
     s3_secret_key: SecretStr
     s3_region: str = "us-east-1"
-    # The data snapshot, mounted read-only. Its coverage region decides where a project
-    # may be drawn (spec §5.2).
+    # The data snapshot. Its coverage region decides where a project may be drawn (spec
+    # §5.2). The local stack mounts it read-only; hosted, it is fetched from the bucket at
+    # start-up (spec §7): the key prefix it was published under, and its manifest's sha256.
     snapshot_dir: Path
+    snapshot_key: str | None = Field(default=None, pattern=r"^snapshots/[a-z0-9][a-z0-9._-]*$")
+    snapshot_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     # Signs email-verification and password-reset links. Rotating it voids pending links
     # only: sessions are random tokens in the database and don't depend on it.
@@ -41,6 +44,12 @@ class Settings(BaseSettings):
     s3_addressing_style: Literal["auto", "virtual", "path"] = "auto"
     # Spec S6. Off only for tests that sign up hundreds of students from one address.
     rate_limits: bool = True
+
+    @model_validator(mode="after")
+    def _snapshot_pinned(self) -> "Settings":
+        if (self.snapshot_key is None) != (self.snapshot_sha256 is None):
+            raise ValueError("set SNAPSHOT_KEY and SNAPSHOT_SHA256 together")
+        return self
 
 
 @lru_cache

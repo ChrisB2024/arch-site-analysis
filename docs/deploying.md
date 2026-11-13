@@ -10,7 +10,7 @@ For whoever deploys: what runs where, the one-time setup, and how to release. Th
 | API | https://api-production-3c9545b7.up.railway.app (answers only the web app, S12) |
 | Railway | project `archimap`, environment `production`, region US East (`us-east4`) |
 
-First deployed 2026-11-12.
+First deployed 2026-11-12, and checked end to end the same day: sign-up, find a site, generate, download.
 
 ## What runs where
 
@@ -23,7 +23,7 @@ First deployed 2026-11-12.
 | db | Railway service `db` + a volume at `/var/lib/postgresql` | `infra/postgres/Dockerfile` | Postgres 18 + PostGIS 3.6; creates the roles on first start |
 | files | Railway bucket `files`, region `iad` | — | private, S3-compatible |
 
-The data snapshot is baked into the api and worker images at `/snapshot`; today that is the golden Washington Park site. A bigger snapshot means a rebuild of both.
+The data snapshot lives in the bucket (spec §7). At start-up, the api and worker fetch the one named by `SNAPSHOT_KEY` into `/snapshot` and check it against `SNAPSHOT_SHA256`, its manifest's hash. Today that is `newark-downtown@2026.11`: NJIT, University Heights, Rutgers-Newark, downtown, Penn Station, the western Ironbound and the Central Ward.
 
 ## One-time setup
 
@@ -99,6 +99,27 @@ vercel env add PROXY_SECRET production < "$f"
 rm -f "$f"
 ```
 
+### 2b. Data snapshot
+
+Snapshots are built on a laptop from public data and never committed (spec §7). The region is a GeoJSON polygon in `infra/snapshots/`. The build takes about 90 s for `newark-downtown` and needs no Docker:
+
+```sh
+uv run sitekit snapshot build --region infra/snapshots/newark-downtown.geojson \
+  --name newark-downtown --version 2026.11 --out snapshots/newark-downtown-2026.11
+```
+
+`publish.py` uploads it with the api's variables, so the bucket key stays in Railway. It prints the two settings that select it, which go to both services:
+
+```sh
+railway run --service api -- uv run --package archimap-api \
+  python infra/snapshots/publish.py snapshots/newark-downtown-2026.11
+for s in api worker; do
+  railway variable set --service "$s" --skip-deploys SNAPSHOT_KEY=… SNAPSHOT_SHA256=…
+done
+```
+
+A published snapshot is never replaced. A rebuild gets a new version, so a different snapshot under the same key is refused.
+
 ### 3. Deploy, in order
 
 `railway up` uploads the repo minus `.gitignore`d files, and Railway builds the images. Railway's builder refuses a Docker cache mount without a literal service id, so the Dockerfiles use none.
@@ -147,7 +168,7 @@ railway variable set WEB_ORIGIN=https://archimap-….vercel.app --service api
 - **Web:** `vercel deploy --prod`.
 - **API or worker:** `railway up --service api --detach` and the same for `worker`.
 - **A new migration:** `railway up --service migrate --ci` first, then api and worker. Railway can't order services, so this is two steps (§10.3).
-- **New data snapshot:** rebuild both api and worker.
+- **New data snapshot:** build and publish it (step 2b), then set the two variables on api and worker without `--skip-deploys`. They restart on the new data; no rebuild. Runs already made keep the snapshot they were made with.
 
 ## Costs
 

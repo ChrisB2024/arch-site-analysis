@@ -1,12 +1,17 @@
-"""Where finished files go (spec M10). Keys are built from ids only, never from anything a
-student typed (spec S4): `runs/{run_id}/{artifact_id}.{kind}`.
+"""Where finished files go (spec M10), and where the hosted data snapshot comes from (spec
+§7). Keys are built from ids and settings only, never from anything a student typed (spec
+S4): `runs/{run_id}/{artifact_id}.{kind}`, and `snapshots/{name}-{version}/{file}`.
 """
 
 import os
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Protocol
 
 import boto3
 from botocore.config import Config
+
+from sitekit.sources.snapshot import Snapshot, SnapshotError, fetch
 
 
 class Store(Protocol):
@@ -36,6 +41,10 @@ class S3Store:
     def put(self, key: str, data: bytes) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
 
+    def get(self, key: str) -> bytes:
+        """Hosted, the published data snapshot is read from here at start-up (spec §7)."""
+        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
 
 class MemoryStore:
     """For tests: keeps the files in a dict."""
@@ -45,3 +54,19 @@ class MemoryStore:
 
     def put(self, key: str, data: bytes) -> None:
         self.files[key] = data
+
+    def get(self, key: str) -> bytes:
+        return self.files[key]
+
+
+def open_snapshot(get: Callable[[str], bytes], env: Mapping[str, str] = os.environ) -> Snapshot:
+    """The data snapshot: as mounted at SNAPSHOT_DIR (the local stack), or fetched there
+    from the bucket when SNAPSHOT_KEY and SNAPSHOT_SHA256 name a published one (hosted,
+    spec §7). Either way every file is checked before use."""
+    root = Path(env["SNAPSHOT_DIR"])
+    key, pinned = env.get("SNAPSHOT_KEY"), env.get("SNAPSHOT_SHA256")
+    if bool(key) != bool(pinned):
+        raise SnapshotError("set SNAPSHOT_KEY and SNAPSHOT_SHA256 together")
+    if not key or not pinned:
+        return Snapshot.open(root)
+    return fetch(root, lambda name: get(f"{key}/{name}"), manifest_sha256=pinned)
