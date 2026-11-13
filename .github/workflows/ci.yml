@@ -60,6 +60,9 @@ jobs:
         with:
           version: "0.10.12"
       - run: uv sync --frozen --all-packages
+      # Before test-db, which stops the worker.
+      - name: Integration tests against the stack
+        run: make test-stack
       - name: Schema tests against the real database
         run: make test-db
       - if: failure()

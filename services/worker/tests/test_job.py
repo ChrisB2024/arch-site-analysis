@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
 import uuid
 from pathlib import Path
 
@@ -165,6 +166,35 @@ def test_a_run_taken_away_mid_flight_commits_nothing(
         run = await own.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
         assert run["status"] == "queued"
         assert await own.fetch("SELECT 1 FROM artifacts WHERE run_id = $1", run_id) == []
+
+    check()
+
+
+def test_a_run_past_the_hard_timeout_fails_and_the_worker_must_restart(
+    snapshot: Snapshot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(job, "HARD_TIMEOUT_S", 0.2)
+    release = threading.Event()
+
+    def never_done(*_: object) -> None:  # a pipeline stuck in a loop
+        release.wait(5)
+        raise RuntimeError("released by the test")
+
+    monkeypatch.setattr(job, "_build", never_done)
+
+    @scenario
+    async def check(own: asyncpg.Connection, worker: asyncpg.Connection) -> None:
+        run_id = await queued(own, BY_THE_PARK)
+        try:
+            # A thread can't be killed: the worker gives up the run, then must exit (T5).
+            with pytest.raises(job.Stuck):
+                await job.work(worker, await runs.claim(worker), snapshot, MemoryStore())
+        finally:
+            release.set()
+        run = await own.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
+        assert (run["status"], run["error_code"]) == ("failed", "timeout")
+        events = await own.fetch("SELECT kind::text FROM usage_events WHERE run_id = $1", run_id)
+        assert [e["kind"] for e in events] == ["run_released"]
 
     check()
 
