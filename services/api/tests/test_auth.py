@@ -7,11 +7,14 @@ own random user, so tests don't see each other's data.
 import hashlib
 import os
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from api import auth
+from api.main import create_app
+from api.settings import Settings
 
 ADDR = os.environ.get("TEST_DB_ADDR")
 pytestmark = pytest.mark.skipif(ADDR is None, reason="needs Postgres: run `make test-db`")
@@ -246,3 +249,28 @@ def test_a_malformed_body_is_422_and_names_only_the_field(client: TestClient) ->
     assert response.status_code == 422
     assert response.json()["code"] == "invalid_request"
     assert "script" not in response.text
+
+
+def test_with_verification_skipped_a_new_account_can_log_in_at_once(outbox, files) -> None:
+    """Local testing only (spec §16-25): no link is sent, and none is needed."""
+    settings = Settings(
+        database_url=f"postgresql+asyncpg://app_api:{os.environ['APP_API_DB_PASSWORD']}@{ADDR}/archimap",
+        s3_endpoint_url="http://unused",
+        s3_bucket="unused",
+        s3_access_key="unused",
+        s3_secret_key="unused",
+        snapshot_dir=Path(__file__).parents[3]
+        / "packages/sitekit/tests/golden/washington-park/snapshot",
+        auth_secret="t" * 32,
+        web_origin=ORIGIN,
+        skip_email_verification=True,
+    )
+    app = create_app(probes={}, settings=settings, mailer=outbox, store=files)
+    with TestClient(app, base_url="https://api.test", headers={"Origin": ORIGIN}) as client:
+        email = an_email()
+        created = client.post("/auth/register", json={"email": email, "password": PASSWORD})
+        assert created.status_code == 201
+        assert outbox.sent == []
+        login = client.post("/auth/login", data={"username": email, "password": PASSWORD})
+        assert login.status_code == 204
+        assert client.get("/auth/me").json()["email"] == email

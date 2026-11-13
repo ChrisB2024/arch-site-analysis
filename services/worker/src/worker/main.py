@@ -6,7 +6,7 @@ claiming the row. Start with `python -m worker.main`.
 Each pass of the loop:
 1. proves the database still answers,
 2. marks itself alive (the container health check reads the file's age),
-3. Phase 2, M9 (Chris): claim one run, run the pipeline with heartbeats, upload, commit.
+3. claims one queued run, if there is one, and carries it to a final state (`job.work`).
 
 The role this connects as, `app_worker`, can read runs and projects and update a run's
 state columns, and nothing else (spec §10.3).
@@ -20,9 +20,11 @@ from pathlib import Path
 
 import asyncpg
 
+from sitekit.sources.snapshot import Snapshot
+from worker import job, runs
+from worker.storage import S3Store, Store
+
 POLL_S = 1.0  # how often an idle worker looks for a queued run (spec §5.4)
-HARD_TIMEOUT_S = 300  # spec T5: hard limit for one run; the p95 target is 60 s
-HEARTBEAT_S = 10  # a run is lost after 30 s without one (spec §4.1)
 RECONNECT_S = 5.0
 ALIVE_FILE = Path(os.environ.get("WORKER_ALIVE_FILE", "/tmp/worker-alive"))  # noqa: S108
 ALIVE_MAX_AGE_S = 30
@@ -34,14 +36,26 @@ def mark_alive() -> None:
     ALIVE_FILE.touch()  # a local file: microseconds, not worth a thread
 
 
-async def tick(conn: asyncpg.Connection) -> None:
-    """One pass of the loop. Raises if the database doesn't answer."""
+async def tick(
+    conn: asyncpg.Connection, snapshot: Snapshot | None = None, store: Store | None = None
+) -> bool:
+    """One pass of the loop. Returns whether it did a run (so the caller needn't wait
+    before looking for the next). Raises if the database doesn't answer."""
     await conn.execute("SELECT 1")
     mark_alive()
-    # Phase 2, M9: claim → pipeline → upload → commit goes here.
+    if snapshot is None or store is None:
+        return False
+    claimed = await runs.claim(conn)
+    if claimed is None:
+        return False
+    await job.work(conn, claimed, snapshot, store)
+    mark_alive()
+    return True
 
 
-async def serve(dsn: str, stop: asyncio.Event) -> None:
+async def serve(
+    dsn: str, stop: asyncio.Event, snapshot: Snapshot | None = None, store: Store | None = None
+) -> None:
     """Run until `stop` is set. A lost connection is retried, never fatal: the database
     restarting must not need a human to restart every worker."""
     while not stop.is_set():
@@ -52,9 +66,11 @@ async def serve(dsn: str, stop: asyncio.Event) -> None:
             await _sleep(stop, RECONNECT_S)
             continue
         try:
+            if snapshot is not None:
+                await job.mirror_sources(conn, snapshot)
             while not stop.is_set():
-                await tick(conn)
-                await _sleep(stop, POLL_S)
+                if not await tick(conn, snapshot, store):
+                    await _sleep(stop, POLL_S)
         except (OSError, asyncpg.PostgresError):
             log.warning("database connection lost, reconnecting")
         finally:
@@ -75,7 +91,9 @@ async def _main() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    await serve(os.environ["DATABASE_URL"], stop)
+    # Opening verifies every file against the manifest (spec §9 failure modes).
+    snapshot = Snapshot.open(Path(os.environ["SNAPSHOT_DIR"]))
+    await serve(os.environ["DATABASE_URL"], stop, snapshot, S3Store())
 
 
 def alive() -> bool:

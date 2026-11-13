@@ -42,8 +42,23 @@ def outbox() -> Outbox:
     return Outbox()
 
 
+class Files:
+    """Stands in for the file store."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+
+    def get(self, key: str) -> bytes:
+        return self.files[key]
+
+
 @pytest.fixture
-def client(outbox: Outbox) -> Iterator[TestClient]:
+def files() -> Files:
+    return Files()
+
+
+@pytest.fixture
+def client(outbox: Outbox, files: Files) -> Iterator[TestClient]:
     settings = Settings(
         database_url=f"postgresql+asyncpg://app_api:{os.environ['APP_API_DB_PASSWORD']}@{ADDR}/archimap",
         s3_endpoint_url="http://unused",
@@ -54,7 +69,7 @@ def client(outbox: Outbox) -> Iterator[TestClient]:
         auth_secret="t" * 32,
         web_origin=ORIGIN,
     )
-    app = create_app(probes={}, settings=settings, mailer=outbox)
+    app = create_app(probes={}, settings=settings, mailer=outbox, store=files)
     # https, because the session cookie is Secure and would not be sent back over http.
     with TestClient(app, base_url="https://api.test", headers={"Origin": ORIGIN}) as c:
         yield c

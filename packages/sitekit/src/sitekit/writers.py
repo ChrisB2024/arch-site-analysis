@@ -245,7 +245,9 @@ def write_dxf(model: SiteModel, meta: ExportMeta) -> bytes:
 def inspect_dxf(data: bytes) -> dict:
     doc = ezdxf.read(io.StringIO(data.decode("utf-8")))
     msp = doc.modelspace()
-    drawn = [e for e in msp if not e.dxf.layer.startswith("META-")]
+    # The bbox is of the linework. Text is left out: a parcel label is anchored inside
+    # its lot, but the words can run past the boundary when the lot sits at the edge.
+    drawn = [e for e in msp if not e.dxf.layer.startswith("META-") and e.dxftype() != "TEXT"]
     box = ezdxf.bbox.extents(drawn)
     units = {v: u for u, v in DXF_INSUNITS.items()}
     return {

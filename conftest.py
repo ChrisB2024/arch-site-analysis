@@ -1,11 +1,9 @@
-"""Test helpers shared by sitekit tests.
+"""Test helpers shared by every package.
 
-`chris_todo` marks tests for modules Chris implements (spec §15). While the module still
+`chris_todo` marks tests for code Chris implements (spec §15). While that code still
 raises NotImplementedError those tests are expected failures, so CI stays green. Any other
 error is a real failure. Once a test passes, `strict=True` turns that pass into a failure
-too, as a reminder to delete the marker. Run them for real with:
-
-    uv run pytest packages/sitekit/tests/test_geometry.py --runxfail
+too, as a reminder to delete the marker. Run them for real with `--runxfail`.
 """
 
 import pytest

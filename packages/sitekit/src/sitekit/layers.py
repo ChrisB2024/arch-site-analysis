@@ -33,6 +33,7 @@ from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon
 from shapely.ops import substring
 
 from sitekit.crs import SAME_GRID, Frame
+from sitekit.extent import READ_MARGIN_M  # spec §8 step 3
 from sitekit.geometry import Site
 from sitekit.sources.snapshot import Snapshot, SourceRef
 
@@ -40,7 +41,6 @@ GRID_M = 0.001  # T3: every coordinate on a 1 mm grid
 MIN_PIECE_AREA_M2 = 0.5  # T3 slivers
 MIN_PIECE_WIDTH_M = 0.1
 MIN_LINE_LENGTH_M = 0.1  # T3 for lines: shorter pieces are clipping debris
-READ_MARGIN_M = 50.0  # spec §8 step 3
 MAX_FEATURE_VERTICES = 20_000  # a data feature this big is an error, not a building
 
 MAX_HEIGHT_M = 1_000.0  # taller than any building on Earth: a data error

@@ -125,12 +125,14 @@ version = "0.1.0"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "asyncpg" },
+    { name = "boto3" },
     { name = "sitekit" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.32.0" },
+    { name = "boto3", specifier = ">=1.43.126" },
     { name = "sitekit", editable = "packages/sitekit" },
 ]
 

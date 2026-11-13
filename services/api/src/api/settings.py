@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     # "console" prints links instead of sending mail: local development only (§16-25).
     mail_mode: Literal["none", "console"] = "none"
+    # Local testing only, until a mail provider exists (§16-25): a new account is marked
+    # verified at sign-up, so nobody has to fish a link out of the log. Never set this
+    # where strangers can sign up: it lets anyone claim any email address.
+    skip_email_verification: bool = False
 
 
 @lru_cache

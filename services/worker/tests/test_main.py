@@ -8,7 +8,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 
-from worker import main
+from worker import job, main
 
 
 class FakeConn:
@@ -82,5 +82,5 @@ def test_a_lost_connection_is_closed_and_replaced(monkeypatch: pytest.MonkeyPatc
 
 
 def test_the_limits_match_the_spec() -> None:
-    assert main.HARD_TIMEOUT_S == 300
-    assert main.HEARTBEAT_S * 3 <= 30  # three missed heartbeats before a run counts as lost
+    assert job.HARD_TIMEOUT_S == 300
+    assert job.HEARTBEAT_S * 3 <= 30  # three missed heartbeats before a run counts as lost

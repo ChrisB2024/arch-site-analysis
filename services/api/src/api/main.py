@@ -14,9 +14,11 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from api import auth, errors, health, projects
+from api import auth, coverage, errors, health, lots, projects, runs, storage, usage
 from api.probes import Probe, db_probe, s3_probe
 from api.settings import Settings, get_settings
+from sitekit.extent import data_area
+from sitekit.lots import LotIndex
 from sitekit.sources.snapshot import Snapshot
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -71,6 +73,7 @@ def create_app(
     probes: dict[str, Probe] | None = None,
     settings: Settings | None = None,
     mailer: auth.Mailer | None = None,
+    store: storage.Reader | None = None,
 ) -> FastAPI:
     bare = probes is not None and settings is None
     if not bare and settings is None:
@@ -86,10 +89,14 @@ def create_app(
         app.state.engine = engine
         app.state.settings = settings
         app.state.mailer = mailer or auth.mailer_for(settings)
+        app.state.store = store or storage.S3Reader(settings)
         # Opening verifies every file against the manifest: a tampered or half-copied
         # snapshot stops the API from starting (spec §9 failure modes).
         app.state.snapshot = Snapshot.open(settings.snapshot_dir)
-        app.state.coverage = app.state.snapshot.coverage()
+        # Where projects may be drawn: only where a run will find data (spec §5.2).
+        app.state.coverage = data_area(app.state.snapshot)
+        # The tax lots a student can pick as their site, held in memory (spec §5.6, §16-35).
+        app.state.lots = LotIndex.for_snapshot(app.state.snapshot, app.state.coverage)
         app.state.probes = (
             probes if probes is not None else {"db": db_probe(engine), "s3": s3_probe(settings)}
         )
@@ -138,6 +145,10 @@ def create_app(
         return user
 
     app.include_router(projects.router(app.state.current_user))
+    app.include_router(runs.router(app.state.current_user))
+    app.include_router(usage.router(app.state.current_user))
+    app.include_router(coverage.router(app.state.current_user))
+    app.include_router(lots.router(app.state.current_user))
     return app
 
 

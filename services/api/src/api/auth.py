@@ -204,6 +204,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         self.sessions = sessions
         self.mailer = mailer
         self.web_origin = settings.web_origin
+        self.skip_verification = settings.skip_email_verification
         secret = settings.auth_secret.get_secret_value()
         self.reset_password_token_secret = secret
         self.verification_token_secret = secret
@@ -217,7 +218,10 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
             raise InvalidPasswordException("Don't use your email address in your password.")
 
     async def on_after_register(self, user: User, request: Request | None = None) -> None:
-        await self.request_verify(user, request)
+        if self.skip_verification:
+            await self.user_db.update(user, {"is_verified": True})
+        else:
+            await self.request_verify(user, request)
 
     async def on_after_request_verify(
         self, user: User, token: str, request: Request | None = None

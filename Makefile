@@ -25,9 +25,11 @@ test: ## Python tests
 
 test-db: ## schema and auth tests against real Postgres (starts the db container and migrates it)
 	docker compose -f compose.yaml -f compose.test.yaml up -d --wait --wait-timeout 300 db
+	# The tests share this database: a running worker would claim the runs they queue.
+	docker compose stop worker
 	docker compose -f compose.yaml -f compose.test.yaml run --rm --build migrate
 	set -a && . ./.env && set +a && \
-	TEST_DB_ADDR=127.0.0.1:55432 uv run pytest services/api/tests
+	TEST_DB_ADDR=127.0.0.1:55432 uv run pytest services/api/tests services/worker/tests
 
 golden-update: ## re-record the golden site's expected output; review the diff
 	GOLDEN_UPDATE=1 uv run pytest packages/sitekit/tests/test_golden.py
