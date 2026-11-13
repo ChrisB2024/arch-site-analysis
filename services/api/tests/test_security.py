@@ -8,9 +8,9 @@ polygon bombs (test_projects, sitekit test_geometry), CSRF Origin and forged tok
 
 import os
 import uuid
+from pathlib import Path
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from fastapi_users.jwt import decode_jwt, generate_jwt
 from fastapi_users.manager import RESET_PASSWORD_TOKEN_AUDIENCE, VERIFY_USER_TOKEN_AUDIENCE
@@ -55,13 +55,25 @@ OWNED = {
 }
 
 
+HTTP_METHODS = {"get", "put", "post", "delete", "patch"}
+
+
 def routes(client: TestClient) -> set[tuple[str, str]]:
+    """Every route as (method, path), from the app's own OpenAPI schema: FastAPI's public
+    account of its route table, included routers and all. The URL that would serve it
+    stays off (S1); building it in-process is fine."""
     return {
-        (method, route.path)
-        for route in client.app.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods - {"HEAD", "OPTIONS"}
+        (method.upper(), path)
+        for path, operations in client.app.openapi()["paths"].items()
+        for method in operations
+        if method in HTTP_METHODS
     }
+
+
+def test_no_route_can_hide_from_the_sweep() -> None:
+    """A route left out of the schema would escape every check below."""
+    source = Path(__file__).parents[1] / "src" / "api"
+    assert [p.name for p in source.rglob("*.py") if "include_in_schema" in p.read_text()] == []
 
 
 def fill(path: str, project_id=None, run_id=None) -> str:
