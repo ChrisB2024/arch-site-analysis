@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -100,7 +100,7 @@ Rules the code must never break. Each has at least one test in §12.
 
 ### Product
 
-- **P1 Attribution.** Every export credits every source used, visibly (on the drawing or sheet) and in file metadata.
+- **P1 Attribution.** Every export credits every source used, visibly (on the drawing or sheet) and in file metadata. A 3DM shows one short credit line; its full credits are on Meta layers that are switched off when the file opens (§5.5, §16-43).
 - **P2 Honest about limits.**
   - A missing layer is listed on the run and printed on the export, with its reason.
   - Estimated values are marked as estimated (e.g. estimated heights on their own layer).
@@ -320,9 +320,10 @@ There is no job message. A worker claims a `queued` row from `runs` (§4.1) and 
   - attribution text, data-license line (§16-15)
   - Storage: DXF header custom properties; 3DM document strings + EarthAnchorPoint (verify rhino3dm support); SVG `<metadata>`; PDF document info.
 - **Visible:**
-  - DXF / 3DM: attribution and origin text on `META-*` layers, placed just outside the boundary's bounding box.
+  - DXF: attribution, licenses and origin text on `META-*` layers, just below the boundary's bounding box.
+  - 3DM: one short credit line on `Meta::Credit`, centered below the boundary: the copyright holders of the ODbL data, and where the rest is. The full attribution, licenses and origin text are on `Meta::Attribution` and `Meta::Origin`, which are switched off when the file opens. Why: rhino3dm can only write text as text dots, which Rhino draws at a fixed size on screen and in front of the model, so seven lines of them buried the site in the first student test (§16-43).
   - SVG / PNG / PDF: a sheet footer.
-- **Geometry by format.** DXF is a 2D drawing: linework at z = 0, contours at their true elevation. 3DM adds building solids standing on the terrain and the terrain mesh; its flat linework (boundary, roads, parcels) is also at z = 0. Each 3DM building carries `id`, `height_m`, `height_source` and `base_elevation_m` as user text. Metadata keys are prefixed `archimap_` (CRS, origin easting/northing/lon/lat, unit, snapshot, run id, attribution, licenses).
+- **Geometry by format.** DXF is a 2D drawing: linework at z = 0, contours at their true elevation. 3DM adds building solids standing on the terrain and the terrain mesh. Its flat linework (boundary, lot, road edges, centerlines, rail, paths, lot lines and lot labels) is draped on the terrain mesh, 10 cm above it so a shaded view shows it; bridges and tunnels are draped too (§16-45). 3DM lot labels are switched off when the file opens; each lot line also carries its block-lot as its object name. Each 3DM building carries `id`, `height_m`, `height_source` and `base_elevation_m` as user text. Metadata keys are prefixed `archimap_` (CRS, origin easting/northing/lon/lat, unit, snapshot, run id, attribution, licenses).
 - **Layers** (draft; names are Chris's call):
 
 | DXF layer | 3DM path | Content |
@@ -333,11 +334,14 @@ There is no job message. A worker claims a `queued` row from `runs` (§4.1) and 
 | — | `Buildings::Massing` | extrusions, measured height |
 | — | `Buildings::Massing (estimated)` | extrusions, estimated height |
 | `ROAD-EDGE` | `Roads::Edges` | buffered road outlines |
-| `ROAD-CENTERLINE` | `Roads::Centerlines` | centerlines |
-| `PARCEL` / `PARCEL-LABEL` | `Parcels::Lines` / `Parcels::Labels` | lot lines, block/lot labels |
+| `ROAD-CENTERLINE` | `Roads::Centerlines` | road centerlines: every segment that isn't rail or a path |
+| `RAIL-CENTERLINE` | `Rail::Centerlines` | rail track (Overture subtype `rail`): heavy rail, light rail, subway |
+| `PATH-CENTERLINE` | `Paths::Centerlines` | footways (sidewalks, crossings), steps, paths, pedestrian streets, cycleways, bridleways |
+| `PARCEL` / `PARCEL-LABEL` | `Parcels::Lines` / `Parcels::Labels` | lot lines, one block/lot label per tax lot (3DM: switched off when the file opens) |
 | `TOPO-MAJOR` / `TOPO-MINOR` | `Terrain::Contours::Major` / `::Minor` | contours at true elevation |
 | — | `Terrain::Mesh` | terrain mesh |
-| `META-ATTRIBUTION`, `META-ORIGIN` | `Meta::Attribution`, `Meta::Origin` | credits; origin marker + offset text |
+| `META-ATTRIBUTION`, `META-ORIGIN` | `Meta::Attribution`, `Meta::Origin` | credits and licenses; origin marker + offset text (3DM: switched off when the file opens) |
+| — | `Meta::Credit` | the 3DM's one visible credit line |
 | `FIELD-ACTIVITY`, `-ATTITUDES`, `-SENSORY`, `-UTILITIES` | `Field::Activity`, … | empty field-only layers (§16-18) |
 
 Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. The student can then redraw over each group separately.
@@ -470,6 +474,7 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 - Overture attribution is composed from the upstream datasets actually present (e.g. OpenStreetMap, Microsoft ML Buildings, TomTom).
 - The worker has no internet access, so its image must ship DuckDB's extensions pre-installed.
 - Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories). M3 reads the leading number before `S` (`2.5SF` → 2.5, `3SF1UG` → 3); anything else, or 0, is unknown.
+- **Condominium units are rows of their lot.** Each unit has the lot's `PAMS_PIN` plus a qualifier (`PCLQCODE`, e.g. `C0200`) and its own small outline inside the lot. M3 merges the rows of one tax lot (`PCL_MUN`, block, lot) into one parcel: outlines unioned, each field taken from the lot's own row (no qualifier) first, then from the units in `PAMS_PIN` order; dwellings summed. In `newark-downtown` that is 411 rows in 17 lots; three of those lots drew 145 of the 304 lot labels in the first student test. The lot picker (M13) still lists units separately (§16-44).
 - The DEM's NAD83 / UTM 18N grid is used as WGS 84 / UTM 18N, unshifted. PROJ's default NAD83 → WGS 84 transformation (EPSG:1188) is a null shift too; the ~1 m datum difference is below the building and road data's accuracy, and it avoids resampling the DEM.
 
 **Fallback chains** (road widths and the 3.2 m floor height are still drafts for Chris to set):
@@ -497,7 +502,7 @@ Pure function of (boundary, site, options, snapshot). Used identically by the CL
 | 5 | build terrain mesh, contours, road edges, massing on terrain | 70% |
 | 6 | diagrams (Phase 3) | 85% |
 | 7 | write files with metadata + attribution | 95% |
-| 8 | verify: re-open each file; check units, origin, attribution, geometry inside boundary | 100% |
+| 8 | verify: re-open each file; check units, origin, attribution (the full credit in the file; on a layer that is switched on, the DXF's full credit or the 3DM's credit line), geometry inside boundary | 100% |
 
 - **Step 4 clipping.** Buildings and parcels are clipped to the boundary. Road centerlines and terrain cover the read area (boundary + 50 m): a street drawn along the boundary still has a curb inside it, and contours need terrain past the line. M4 clips what it builds from them with M3's clip functions, so T3 has one implementation.
 - **Returns** `ExportBundle {files, sources_used, missing[], stats}`.
@@ -739,6 +744,10 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 40 | Deploying: upload from the CLI (`railway up`, `vercel deploy`) or deploy on every push to GitHub? Auto-deploy wants a branch that is always releasable, and Phase 1 and 2 are not on `main` yet. | the CLI, until `main` holds Phase 2 |
 | 41 | Hosted, the API holds the bucket's read-write key (§10.3). Accept it, or keep separate keys by running SeaweedFS on Railway too? | accept it for v1: one fewer service to run; nothing in the API writes files |
 | 42 | Hosted, how does the snapshot reach the API and worker: baked into their images, or published to the bucket and fetched at start-up? | the bucket (§7). Snapshots are never committed, so an image build can't see one. Changing it means updating two variables, not rebuilding, and the data lives with the app rather than on a laptop. Start-up fetches 49 MB from the same region |
+| 43 | First student test (2026-11-13, a 3DM in Rhino 8): 304 lot labels and 7 credit lines, all text dots, buried the site. rhino3dm writes text only as text dots (its `Text` has no constructor), and Rhino draws a dot at a fixed size on screen, in front of the model. How do labels and credits show? | **resolved 2026-11-13 (Chris):** lot labels and the full credits are switched off when the file opens; one short credit line stays visible, naming the copyright holders of the ODbL data and pointing to the Meta layers. If NJOGIS's terms (§7, still unverified) ask for a visible credit, it joins that line. Labels drawn as real text (a stroke font) would fix it properly: later, if students ask for labels |
+| 44 | §5.6: the lot picker lists each condominium unit as its own lot, with a small outline inside the building's lot (§7). Merge the units as M3 does, so clicking a condo building picks the whole lot? | not yet: exports merge them. Merge in M13 next |
+| 45 | 3DM draped lines: a bridge's or tunnel's centerline and road edge follow the ground under it (a bridge dips into the river valley), since decks aren't modeled | accept for v1 |
+| 46 | Address search across towns: the first test's "101 Warren St" found Harrison's lot first (no Newark lot has that number; Newark's "90-102 Warren St" came second). The result list shows the town. Rank by distance to the map view, or ask when an address matches in two towns? | none yet: ask the student which site they meant, then decide |
 
 ---
 

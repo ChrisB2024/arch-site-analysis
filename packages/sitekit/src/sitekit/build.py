@@ -2,14 +2,17 @@
 
 In: a `LayerSet` (M3) and the run's unit. Out: a `SiteModel`:
 - every building with a height, where that height came from, and the ground level under it
-- the road surface (centerlines widened by road class) and the centerlines themselves
-- contours at true elevation, and a terrain mesh
+- the road surface (centerlines widened by road class) and the centerlines themselves,
+  each knowing whether it is a road, rail or a path
+- contours at true elevation, a terrain mesh, and that mesh's surface (`Ground`) so the
+  3DM can drape flat linework on it
 - parcels, boundary and site lot, passed through
 
 Everything is clipped to the boundary with M3's clip functions (T3). Pure and
 deterministic (T1): no clock, no randomness, input order preserved.
 """
 
+import itertools
 import math
 import statistics
 from collections import Counter, defaultdict
@@ -52,11 +55,16 @@ ROAD_WIDTH_M = {  # curb to curb, by Overture road class. Classes not listed get
     "service": 5.0,
 }
 
+# Overture road classes drawn on the Paths layer, not Roads (spec §5.5). "footway" is
+# mostly sidewalks and crossings.
+PATH_CLASSES = frozenset({"footway", "pedestrian", "steps", "path", "cycleway", "bridleway"})
+
 CONTOUR_INTERVAL_M = {"m": 1.0, "ft": 2 * 0.3048}  # 1 m, or 2 ft
 MAJOR_EVERY = 5
 CONTOUR_SIGMA_M = 2.0  # smoothing before tracing, so contours don't follow lidar noise
 CONTOUR_SIMPLIFY_M = 0.05
 MESH_GRID_M = 2.0
+DRAPE_LIFT_M = 0.1  # draped lines sit this far above the mesh, so a shaded view shows them
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,16 @@ class Centerline:
     name: str | None
     level: int
 
+    @property
+    def kind(self) -> str:
+        """The layer it is drawn on (spec §5.5): "rail", "path" or "road" (anything else,
+        including the odd ferry route)."""
+        if self.subtype == "rail":
+            return "rail"
+        if self.subtype == "road" and self.road_class in PATH_CLASSES:
+            return "path"
+        return "road"
+
 
 @dataclass(frozen=True)
 class Contour:
@@ -107,6 +125,65 @@ class TerrainMesh:
     __hash__ = None  # type: ignore[assignment]
 
 
+@dataclass(frozen=True, eq=False)
+class Ground:
+    """The terrain mesh's surface, for draping flat linework on it (spec §5.5).
+
+    `z` holds the mesh's grid nodes: node (i, j) is at (i, j) * MESH_GRID_M, and
+    `z[j - j0, i - i0]` is its elevation, sampled exactly as `_mesh` samples it. Each grid
+    cell is the mesh's two triangles, split along the diagonal from (i, j) to (i+1, j+1).
+    Cells cut by the boundary are triangulated differently in the mesh; lines there stay
+    within the DEM's relief across one cell of it.
+    """
+
+    z: np.ndarray  # (rows, cols) float64, NAVD88 m
+    i0: int
+    j0: int
+
+    def at(self, xy: np.ndarray) -> np.ndarray:
+        """Elevation of the mesh's surface at local (x, y) points."""
+        g = MESH_GRID_M
+        rows, cols = self.z.shape
+        fx, fy = xy[:, 0] / g - self.i0, xy[:, 1] / g - self.j0
+        i = np.clip(np.floor(fx).astype(int), 0, cols - 2)
+        j = np.clip(np.floor(fy).astype(int), 0, rows - 2)
+        u, v = np.clip(fx - i, 0, 1), np.clip(fy - j, 0, 1)
+        za, zb = self.z[j, i], self.z[j, i + 1]
+        zc, zd = self.z[j + 1, i + 1], self.z[j + 1, i]
+        lower = za + u * (zb - za) + v * (zc - zb)  # triangle (i,j) (i+1,j) (i+1,j+1)
+        upper = za + u * (zc - zd) + v * (zd - za)  # triangle (i,j) (i+1,j+1) (i,j+1)
+        return np.where(u >= v, lower, upper)
+
+    def drape(self, points: np.ndarray) -> np.ndarray:
+        """A polyline's (n, 2) points as (m, 3), DRAPE_LIFT_M above the mesh. A vertex is
+        added wherever the line crosses a triangle's edge, so between vertices the line is
+        straight in 3D exactly as the mesh is."""
+        g = MESH_GRID_M
+        pieces = [points[:1]]
+        for p, q in itertools.pairwise(points):
+            d = q - p
+            ts = [np.ones(1)]
+            # Grid columns (x), grid rows (y) and the cells' diagonals (x - y).
+            for a, b in ((p[0], d[0]), (p[1], d[1]), (p[0] - p[1], d[0] - d[1])):
+                if b:
+                    lo, hi = sorted((a / g, (a + b) / g))
+                    k = np.arange(math.floor(lo) + 1, math.ceil(hi))
+                    ts.append((k * g - a) / b)
+            t = np.unique(np.concatenate(ts))
+            pieces.append(p + t[(t > 0) & (t <= 1), None] * d)
+        xy = np.concatenate(pieces)
+        return np.column_stack([xy, self.at(xy) + DRAPE_LIFT_M])
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, Ground)
+            and (self.i0, self.j0) == (other.i0, other.j0)
+            and np.array_equal(self.z, other.z)
+        )
+
+    __hash__ = None  # type: ignore[assignment]
+
+
 @dataclass(frozen=True)
 class SiteModel:
     frame: Frame
@@ -119,6 +196,7 @@ class SiteModel:
     parcels: tuple[Parcel, ...]
     contours: tuple[Contour, ...]
     mesh: TerrainMesh | None
+    ground: Ground | None  # the mesh's surface; None without terrain
     sources: tuple[SourceRef, ...]
     missing: tuple[str, ...]
     stats: dict = field(default_factory=dict)
@@ -352,6 +430,19 @@ def _mesh(terrain: Terrain, boundary: Polygon) -> TerrainMesh | None:
     return TerrainMesh(np.column_stack([xy, z]), np.array(triangles, dtype=np.int64))
 
 
+def _ground(terrain: Terrain, boundary: Polygon) -> Ground:
+    """Every mesh grid node over the boundary's bounds, sampled as `_mesh` samples them."""
+    g = MESH_GRID_M
+    xmin, ymin, xmax, ymax = boundary.bounds
+    i0, j0 = math.floor(xmin / g), math.floor(ymin / g)
+    ii, jj = np.meshgrid(
+        np.arange(i0, max(math.ceil(xmax / g), i0 + 1) + 1),
+        np.arange(j0, max(math.ceil(ymax / g), j0 + 1) + 1),
+    )
+    xy = np.column_stack([ii.ravel() * g, jj.ravel() * g]).astype(np.float64)
+    return Ground(np.round(sample(terrain, xy), 3).reshape(ii.shape), i0, j0)
+
+
 def build(layers: LayerSet, *, unit: str) -> SiteModel:
     """LayerSet → SiteModel. `unit` ('ft' or 'm') only picks the contour interval:
     all geometry stays in meters until the writers convert it."""
@@ -372,6 +463,7 @@ def build(layers: LayerSet, *, unit: str) -> SiteModel:
         parcels=layers.parcels,
         contours=tuple(contours),
         mesh=_mesh(terrain, layers.boundary) if terrain else None,
+        ground=_ground(terrain, layers.boundary) if terrain else None,
         sources=layers.sources,
         missing=layers.missing,
         stats={

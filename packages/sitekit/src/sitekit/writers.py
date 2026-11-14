@@ -4,7 +4,11 @@ Rules:
 - No file without credit: `ExportMeta.check()` refuses when sources, attribution or
   licenses are missing (P1).
 - Every file carries its unit, CRS, origin offset, snapshot and attribution twice: as
-  machine-readable metadata, and as visible text on META layers just below the site.
+  machine-readable metadata, and as text on META layers just below the site. A DXF shows
+  it all. A 3DM shows one short credit line, and its lot labels and full META text are on
+  layers switched off when the file opens: rhino3dm writes text only as text dots, which
+  Rhino draws at a fixed size on screen, in front of the model (spec §5.5, §16-43).
+- A 3DM drapes its flat linework on the terrain mesh; a DXF keeps it at z = 0.
 - All text from data is cleaned before it is written. Files hold plain geometry and text
   only: no scripts, external references or embedded files.
 - The model is in meters. Coordinates, elevations and heights are converted to the run's
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 
 import ezdxf
 import ezdxf.bbox
+import numpy as np
 import rhino3dm
 import shapely
 from shapely.geometry import LineString, Polygon
@@ -45,19 +50,26 @@ LAYERS = (
     ("massing_estimated", None, "Buildings::Massing (estimated)", 8),
     ("road_edges", "ROAD-EDGE", "Roads::Edges", 9),
     ("centerlines", "ROAD-CENTERLINE", "Roads::Centerlines", 8),
+    ("rail", "RAIL-CENTERLINE", "Rail::Centerlines", 250),
+    ("paths", "PATH-CENTERLINE", "Paths::Centerlines", 5),
     ("parcels", "PARCEL", "Parcels::Lines", 3),
     ("parcel_labels", "PARCEL-LABEL", "Parcels::Labels", 3),
     ("topo_major", "TOPO-MAJOR", "Terrain::Contours::Major", 30),
     ("topo_minor", "TOPO-MINOR", "Terrain::Contours::Minor", 32),
     ("mesh", None, "Terrain::Mesh", 8),
+    ("credit", None, "Meta::Credit", 7),
     ("attribution", "META-ATTRIBUTION", "Meta::Attribution", 7),
     ("origin", "META-ORIGIN", "Meta::Origin", 7),
     *((f"field_{n.lower()}", f"FIELD-{n.upper()}", f"Field::{n}", 4) for n in FIELD_LAYERS),
 )
 DXF_LAYER = {key: dxf for key, dxf, _, _ in LAYERS if dxf}
 RHINO_LAYER = {key: path for key, _, path, _ in LAYERS}
-ACI_RGB = {1: (255, 0, 0), 3: (0, 160, 0), 4: (0, 160, 200), 6: (200, 0, 200), 7: (30, 30, 30)}
-ACI_RGB |= {8: (130, 130, 130), 9: (190, 190, 190), 30: (160, 90, 20), 32: (200, 160, 110)}
+HIDDEN_3DM = frozenset({"parcel_labels", "attribution", "origin"})  # off when the file opens
+CENTERLINE_LAYER = {"road": "centerlines", "rail": "rail", "path": "paths"}  # by Centerline.kind
+CREDIT_FONT_HEIGHT = 10  # Rhino's default dot is 14; the credit line is long
+ACI_RGB = {1: (255, 0, 0), 3: (0, 160, 0), 4: (0, 160, 200), 5: (40, 90, 200), 6: (200, 0, 200)}
+ACI_RGB |= {7: (30, 30, 30), 8: (130, 130, 130), 9: (190, 190, 190), 30: (160, 90, 20)}
+ACI_RGB |= {32: (200, 160, 110), 250: (51, 51, 51)}
 
 
 class WriterError(RuntimeError):
@@ -113,6 +125,18 @@ class ExportMeta:
         return "Data: " + "; ".join(dict.fromkeys(clean(c, 500) for c in credits if c)) + "."
 
     @property
+    def credit(self) -> str:
+        """The one credit line a 3DM shows (spec §5.5, §16-43): the copyright holders, whose
+        licenses ask for a visible credit, and where the full credits are."""
+        credits = dict.fromkeys(
+            clean(c, 500) for s in self.sources for c in s.attribution.split(";")
+        )
+        credits.pop("", None)
+        holders = [c for c in credits if c.startswith("©")] or list(credits)
+        odbl = " (ODbL)" if any("ODbL" in s.license for s in self.sources) else ""
+        return clean(f"Data: {', '.join(holders)}{odbl}. Full credits: Meta layers.")
+
+    @property
     def licenses(self) -> str:
         """The data-license line. ODbL data is labeled as such in every file (§16-15)."""
         parts = [f"{clean(s.name)} {clean(s.version)}: {clean(s.license)}" for s in self.sources]
@@ -145,7 +169,7 @@ class ExportMeta:
             "archimap_licenses": self.licenses,
         }
 
-    def visible_lines(self) -> list[tuple[str, str]]:
+    def meta_lines(self) -> list[tuple[str, str]]:
         """(layer key, line) pairs for the text block under the site."""
         credit = textwrap.wrap(f"{self.attribution} {self.licenses}", 110)
         where = textwrap.wrap(f"{self.origin_text} Snapshot {clean(self.snapshot)}.", 110)
@@ -220,7 +244,7 @@ def write_dxf(model: SiteModel, meta: ExportMeta) -> bytes:
         polyline("road_edges", ring, closed=True)
     for c in model.centerlines:
         for line in _lines(c.line):
-            polyline("centerlines", line, closed=False)
+            polyline(CENTERLINE_LAYER[c.kind], line, closed=False)
     x0, y0, h = _text_block(model, k)
     for p in model.parcels:
         for ring in _rings(p.outline):
@@ -232,7 +256,7 @@ def write_dxf(model: SiteModel, meta: ExportMeta) -> bytes:
         for line in _lines(c.lines):
             polyline("topo_major" if c.major else "topo_minor", line, closed=False, z=c.elevation_m)
 
-    for i, (key, line) in enumerate(meta.visible_lines()):
+    for i, (key, line) in enumerate(meta.meta_lines()):
         text(key, line, x0, y0 - i * 1.6 * h, h)
     msp.add_line((-h, 0), (h, 0), dxfattribs={"layer": DXF_LAYER["origin"]})
     msp.add_line((0, -h), (0, h), dxfattribs={"layer": DXF_LAYER["origin"]})
@@ -250,15 +274,18 @@ def inspect_dxf(data: bytes) -> dict:
     drawn = [e for e in msp if not e.dxf.layer.startswith("META-") and e.dxftype() != "TEXT"]
     box = ezdxf.bbox.extents(drawn)
     units = {v: u for u, v in DXF_INSUNITS.items()}
+    off = {layer.dxf.name for layer in doc.layers if layer.is_off()}
     return {
         "unit": units.get(doc.header["$INSUNITS"]),
         "meta": dict(doc.header.custom_vars.properties),
         "layers": sorted(
             layer.dxf.name for layer in doc.layers if layer.dxf.name not in ("0", "Defpoints")
         ),
+        "hidden_layers": sorted(off),
         "counts": dict(sorted(Counter(e.dxf.layer for e in msp).items())),
         "bbox": (box.extmin.x, box.extmin.y, box.extmax.x, box.extmax.y),
         "texts": [e.dxf.text for e in msp.query("TEXT")],
+        "shown_texts": [e.dxf.text for e in msp.query("TEXT") if e.dxf.layer not in off],
         "elevations": sorted(
             {
                 round(e.dxf.elevation, 4)
@@ -285,6 +312,7 @@ def _rhino_layers(file: rhino3dm.File3dm) -> dict[str, int]:
                 layer = rhino3dm.Layer()
                 layer.Name = name
                 layer.Color = (*ACI_RGB[color], 255)
+                layer.Visible = not (sub == path and key in HIDDEN_3DM)
                 if parent is not None:
                     layer.ParentLayerId = parent
                 i = file.Layers.Add(layer)
@@ -297,7 +325,8 @@ def _rhino_layers(file: rhino3dm.File3dm) -> dict[str, int]:
 def write_3dm(model: SiteModel, meta: ExportMeta) -> bytes:
     """A 3D model: buildings extruded on the terrain, contours and mesh at true elevation.
 
-    Flat linework (boundary, roads, parcels) is at z = 0, as in the DXF.
+    Flat linework (boundary, lot, roads, rail, paths, parcels and their labels) is draped
+    on the mesh, DRAPE_LIFT_M above it; without terrain it is at z = 0, as in the DXF.
     """
     meta.check()
     k = UNITS[meta.unit]
@@ -331,12 +360,28 @@ def write_3dm(model: SiteModel, meta: ExportMeta) -> bytes:
             pts.append(pts[0])
         return rhino3dm.PolylineCurve(rhino3dm.Point3dList(pts))
 
+    def on_ground(points) -> np.ndarray:
+        """(n, 2) model points → (m, 3) file points, draped on the terrain mesh."""
+        xy = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+        if model.ground is None:
+            return np.column_stack([xy, np.zeros(len(xy))]) * k
+        return model.ground.drape(xy) * k
+
+    def flat(key: str, points, *, closed: bool, **kw) -> None:
+        points = [*points, points[0]] if closed else list(points)
+        xyz = [rhino3dm.Point3d(*p) for p in on_ground(points).tolist()]
+        file.Objects.AddCurve(rhino3dm.PolylineCurve(rhino3dm.Point3dList(xyz)), attrs(key, **kw))
+
     def outlines(key: str, geom, z: float = 0.0, **kw) -> None:
         for ring in _rings(geom):
             file.Objects.AddCurve(curve(ring, z, closed=True), attrs(key, **kw))
 
-    outlines("boundary", model.boundary)
-    outlines("lot", model.site)
+    def flat_outlines(key: str, geom, **kw) -> None:
+        for ring in _rings(geom):
+            flat(key, ring, closed=True, **kw)
+
+    flat_outlines("boundary", model.boundary)
+    flat_outlines("lot", model.site)
     for b in model.buildings:
         info = {
             "id": b.id,
@@ -358,16 +403,16 @@ def write_3dm(model: SiteModel, meta: ExportMeta) -> bytes:
                 if not solid.AddInnerProfile(curve(list(hole.coords)[:-1], 0.0, closed=True)):
                     raise WriterError(f"building {b.id}: courtyard could not be cut")
             file.Objects.AddExtrusion(solid, attrs(key, name=b.name, **info))
-    outlines("road_edges", model.road_surface)
+    flat_outlines("road_edges", model.road_surface)
     for c in model.centerlines:
+        info = {"subtype": c.subtype or "", "road_class": c.road_class or "", "level": c.level}
         for line in _lines(c.line):
-            a = attrs("centerlines", name=c.name, road_class=c.road_class or "", level=c.level)
-            file.Objects.AddCurve(curve(line, 0.0, closed=False), a)
+            flat(CENTERLINE_LAYER[c.kind], line, closed=False, name=c.name, **info)
     for p in model.parcels:
-        outlines("parcels", p.outline, name=_label(p), prop_class=p.prop_class or "")
+        flat_outlines("parcels", p.outline, name=_label(p), prop_class=p.prop_class or "")
         if label := _label(p):
             at = p.outline.representative_point()
-            where = rhino3dm.Point3d(at.x * k, at.y * k, 0)
+            where = rhino3dm.Point3d(*on_ground([(at.x, at.y)])[0].tolist())
             file.Objects.AddTextDot(clean(label), where, attrs("parcel_labels"))
     for c in model.contours:
         key = "topo_major" if c.major else "topo_minor"
@@ -383,9 +428,15 @@ def write_3dm(model: SiteModel, meta: ExportMeta) -> bytes:
         mesh.Normals.ComputeNormals()
         file.Objects.AddMesh(mesh, attrs("mesh"))
 
+    # Under the site, at its lowest ground: the credit line centered, the full text below it.
     x0, y0, h = _text_block(model, k)
-    for i, (key, line) in enumerate(meta.visible_lines()):
-        where = rhino3dm.Point3d(x0, y0 - i * 3 * h, 0)
+    z0 = float(model.mesh.vertices[:, 2].min()) * k if model.mesh is not None else 0.0
+    xmid = (model.boundary.bounds[0] + model.boundary.bounds[2]) / 2 * k
+    credit = rhino3dm.TextDot(meta.credit, rhino3dm.Point3d(xmid, y0, z0))
+    credit.FontHeight = CREDIT_FONT_HEIGHT
+    file.Objects.Add(credit, attrs("credit"))
+    for i, (key, line) in enumerate(meta.meta_lines(), start=1):
+        where = rhino3dm.Point3d(x0, y0 - i * 3 * h, z0)
         file.Objects.AddTextDot(clean(line), where, attrs(key))
     file.Objects.AddPoint(rhino3dm.Point3d(0, 0, 0), attrs("origin", name="origin 0,0"))
     return base64.b64decode(file.Encode())  # Encode() gives the file as base64 text
@@ -396,14 +447,17 @@ def inspect_3dm(data: bytes) -> dict:
     if file is None:
         raise WriterError("not a readable 3DM file")
     paths = [layer.FullPath for layer in file.Layers]
+    shown = _shown_layers(file)
     counts: Counter = Counter()
     lo, hi = [float("inf")] * 3, [float("-inf")] * 3
-    texts, sources = [], Counter()
+    texts, shown_texts, sources = [], [], Counter()
     for obj in file.Objects:
         path = paths[obj.Attributes.LayerIndex]
         counts[path] += 1
         if isinstance(obj.Geometry, rhino3dm.TextDot):
             texts.append(obj.Geometry.Text)
+            if shown[obj.Attributes.LayerIndex]:
+                shown_texts.append(obj.Geometry.Text)
         if source := obj.Attributes.GetUserString("height_source"):
             if path.startswith("Buildings::Massing"):
                 sources[source] += 1
@@ -423,9 +477,23 @@ def inspect_3dm(data: bytes) -> dict:
         "unit": unit.get(file.Settings.ModelUnitSystem),
         "meta": dict(file.Strings),
         "layers": sorted(paths),
+        "hidden_layers": sorted(p for p, on in zip(paths, shown, strict=True) if not on),
         "counts": dict(sorted(counts.items())),
         "bbox": (*lo, *hi),
         "texts": texts,
+        "shown_texts": shown_texts,
         "height_sources": dict(sorted(sources.items())),
         "anchor_lonlat": (anchor.EarthBasepointLongitude, anchor.EarthBasepointLatitude),
     }
+
+
+def _shown_layers(file: rhino3dm.File3dm) -> list[bool]:
+    """Per layer index: is it shown when the file opens, i.e. it and every parent are on?"""
+    layers = list(file.Layers)
+    by_id = {str(layer.Id): layer for layer in layers}
+
+    def on(layer) -> bool:
+        parent = by_id.get(str(layer.ParentLayerId))
+        return bool(layer.Visible) and (parent is None or on(parent))
+
+    return [on(layer) for layer in layers]

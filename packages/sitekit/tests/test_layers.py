@@ -214,6 +214,55 @@ def test_bad_features_are_dropped_and_counted(tmp_path: Path, golden: layers.Lay
     assert kept[0].subtype is None
 
 
+def test_condo_units_merge_into_their_lot(tmp_path: Path, golden: layers.LayerSet) -> None:
+    """Spec §7: a condominium's units are rows of their lot; the export draws one lot."""
+    lon, lat = golden.frame.origin_lonlat
+    d = 0.0001  # about 8 m east-west, 11 m north-south
+
+    def square(x: float, y: float, size: float = 1.0) -> bytes:
+        return box(lon + x * d, lat + y * d, lon + (x + size) * d, lat + (y + size) * d).wkb
+
+    # PAMS_PIN, town, block, lot, unit qualifier, class, BLDG_DESC, year, dwellings, outline
+    rows = [
+        ("0714_10_1", "0714", "10", "1", " ", "4A", None, None, 0, square(0, 0, 3)),
+        ("0714_10_1_C0001", "0714", "10", "1", "C0001", "2", "5SF", 2009, 1, square(1, 1)),
+        ("0714_10_1_C0002", "0714", "10", "1", "C0002", "2", None, 2010, 1, square(2.5, 0)),
+        ("0714_10_2", "0714", "10", "2", " ", "2", None, 1925, 1, square(5, 0)),
+        ("0714_11_5_C0001", "0714", "11", "5", "C0001", "2", None, None, 1, square(0, 5)),
+        ("0714_11_5_C0002", "0714", "11", "5", "C0002", "2", None, None, 1, square(1, 5)),
+        ("0904_10_1", "0904", "10", "1", " ", "1", None, None, None, square(-4, 0)),  # Harrison
+    ]
+    path = tmp_path / "parcels.parquet"
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE p (PAMS_PIN VARCHAR, PCL_MUN VARCHAR, PCLBLOCK VARCHAR, PCLLOT VARCHAR, "
+        "PCLQCODE VARCHAR, PROP_CLASS VARCHAR, BLDG_DESC VARCHAR, YR_CONSTR INTEGER, "
+        "DWELL INTEGER, geometry BLOB, PROP_USE VARCHAR, PROP_LOC VARCHAR, FAC_NAME VARCHAR, "
+        "BLDG_CLASS VARCHAR)"
+    )
+    con.executemany(
+        "INSERT INTO p VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)", rows
+    )
+    con.execute(f"COPY p TO '{path}' (FORMAT parquet)")
+    bbox = golden.frame.to_lonlat(golden.read_area).bounds
+    parcels, dropped = layers._parcels(path, golden.frame, golden.boundary, bbox)
+
+    assert dropped == 0
+    assert [p.id for p in parcels] == ["0714_10_1", "0714_10_2", "0714_11_5_C0001", "0904_10_1"]
+    lot, _, units_only, other_town = parcels
+    local = {pin: golden.frame.from_lonlat(shapely.from_wkb(r[-1])) for pin, *r in rows}
+    expected = shapely.union_all([local[k] for k in local if k.startswith("0714_10_1")])
+    assert lot.outline.area == pytest.approx(expected.area, rel=1e-4)  # the unit past its edge too
+    assert (lot.block, lot.lot, lot.prop_class) == ("10", "1", "4A")  # the lot's own row first
+    assert (lot.year_built, lot.stories, lot.dwellings) == (2009, 5, 2)  # then its units; summed
+    assert units_only.outline.area == pytest.approx(
+        (local["0714_11_5_C0001"].union(local["0714_11_5_C0002"])).area, rel=1e-4
+    )
+    assert units_only.dwellings == 2
+    assert other_town.outline.area == pytest.approx(local["0904_10_1"].area, rel=1e-4)
+    assert all(on_grid(p.outline) for p in parcels)
+
+
 # --- attribute parsing --------------------------------------------------------------------
 
 

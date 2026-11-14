@@ -143,7 +143,8 @@ function Explainer({ unit, withLot }: { unit: "ft" | "m"; withLot: boolean }) {
         <li>
           <strong>0,0 is the middle of your site</strong>, so the drawing opens near the origin.
           Heights are real elevations above sea level, so contours read true heights. The
-          real-world position is written on the <code>META-ORIGIN</code> layer.
+          real-world position is written on the <code>META-ORIGIN</code> layer (
+          <code>Meta::Origin</code> in the 3DM, switched off until you need it).
         </li>
         {withLot && (
           <li>
@@ -153,13 +154,15 @@ function Explainer({ unit, withLot }: { unit: "ft" | "m"; withLot: boolean }) {
         )}
         <li>
           <strong>DXF</strong>: site outline, building footprints, road edges and centerlines,
-          parcels with block/lot labels, and contours {contours} (bolder every 5th), each on its
-          own named layer.
+          rail lines, footpaths and sidewalks, parcels with block/lot labels, and contours{" "}
+          {contours} (bolder every 5th), each on its own named layer.
         </li>
         <li>
-          <strong>3DM</strong>: the same linework, plus buildings as solids standing on a terrain
-          mesh. Buildings without a measured height are on their own layer,{" "}
-          <code>Massing (estimated)</code>.
+          <strong>3DM</strong>: the same linework laid on a terrain mesh, plus buildings as
+          solids standing on it. Buildings without a measured height are on their own layer,{" "}
+          <code>Massing (estimated)</code>. Block/lot labels and the full data credits are on
+          layers switched off when the file opens: turn on <code>Parcels::Labels</code> to see
+          the lot numbers.
         </li>
         <li>
           <strong>Empty layers for your site visit</strong>: activity, attitudes, sensory and

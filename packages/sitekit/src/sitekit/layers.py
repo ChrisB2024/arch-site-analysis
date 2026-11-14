@@ -20,7 +20,7 @@ implementation.
 import itertools
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import duckdb
@@ -342,36 +342,74 @@ def _parcels(path: Path, frame: Frame, boundary: Polygon, bbox) -> tuple[list, i
     rows = _read_near(
         path,
         "PAMS_PIN, PCLBLOCK, PCLLOT, PROP_CLASS, PROP_USE, PROP_LOC, FAC_NAME, BLDG_CLASS, "
-        "BLDG_DESC, YR_CONSTR, DWELL",
+        "BLDG_DESC, YR_CONSTR, DWELL, PCL_MUN, PCLQCODE",
         bbox,
     )
     ok = [r for r in rows if _valid(r[-1], POLYGONAL)]
     local = frame.from_lonlat(np.array([r[-1] for r in ok], dtype=object))
-    out = []
+    lots: dict[tuple, list[tuple[bool, Parcel]]] = {}
     for r, geom in zip(ok, local, strict=True):
         outline = clip_polygonal(geom, boundary)
         if outline is None:
             continue
         year = r[9] if isinstance(r[9], int) and r[9] > 0 else None
         dwell = r[10] if isinstance(r[10], int) and r[10] >= 0 else None
-        out.append(
-            Parcel(
-                id=_text(r[0]) or "",
-                outline=outline,
-                block=_text(r[1]),
-                lot=_text(r[2]),
-                prop_class=_text(r[3]),
-                prop_use=_text(r[4]),
-                address=_text(r[5]),
-                facility=_text(r[6]),
-                bldg_class=_text(r[7]),
-                bldg_desc=_text(r[8]),
-                stories=parse_stories(_text(r[8])),
-                year_built=year,
-                dwellings=dwell,
+        town, block, lot, unit = _text(r[11]), _text(r[1]), _text(r[2]), _text(r[12])
+        # One tax lot is one parcel: a condominium's units are rows of their lot (spec §7).
+        key = (town, block, lot) if town and block and lot else (_text(r[0]) or "",)
+        lots.setdefault(key, []).append(
+            (
+                unit is not None,
+                Parcel(
+                    id=_text(r[0]) or "",
+                    outline=outline,
+                    block=block,
+                    lot=lot,
+                    prop_class=_text(r[3]),
+                    prop_use=_text(r[4]),
+                    address=_text(r[5]),
+                    facility=_text(r[6]),
+                    bldg_class=_text(r[7]),
+                    bldg_desc=_text(r[8]),
+                    stories=parse_stories(_text(r[8])),
+                    year_built=year,
+                    dwellings=dwell,
+                ),
             )
         )
-    return out, len(rows) - len(ok)
+    return [_one_lot(group) for group in lots.values()], len(rows) - len(ok)
+
+
+_FROM_FIRST = (
+    "prop_class",
+    "prop_use",
+    "address",
+    "facility",
+    "bldg_class",
+    "bldg_desc",
+    "stories",
+    "year_built",
+)
+
+
+def _one_lot(group: list[tuple[bool, Parcel]]) -> Parcel:
+    """A tax lot's rows, (is a unit, parcel), as one parcel (spec §7): outlines unioned,
+    each field from the lot's own row first, then its units in PAMS_PIN order; dwellings
+    summed."""
+    if len(group) == 1:
+        return group[0][1]
+    ordered = [p for _, p in sorted(group, key=lambda row: (row[0], row[1].id))]
+    picked = {
+        name: next((v for p in ordered if (v := getattr(p, name)) is not None), None)
+        for name in _FROM_FIRST
+    }
+    dwellings = [p.dwellings for p in ordered if p.dwellings is not None]
+    return replace(
+        ordered[0],
+        outline=shapely.union_all([p.outline for p in ordered], grid_size=GRID_M),
+        dwellings=sum(dwellings) if dwellings else None,
+        **picked,
+    )
 
 
 def _terrain(path: Path, frame: Frame, area: Polygon) -> Terrain | None:
