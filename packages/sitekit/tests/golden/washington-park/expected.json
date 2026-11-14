@@ -607,7 +607,7 @@
   "metadata": {
    "archimap_attribution": "Data: © Overture Maps Foundation; Microsoft ML Buildings; © OpenStreetMap contributors; TomTom; NJ Office of GIS (NJOGIS); county tax boards; NJ Division of Taxation; U.S. Geological Survey, 3D Elevation Program.",
    "archimap_crs": "EPSG:32618",
-   "archimap_licenses": "Licenses: Overture Maps buildings 2026-10-21.0: ODbL-1.0; Overture Maps transportation segments 2026-10-21.0: ODbL-1.0; NJ Parcels and MOD-IV Composite 2026-08-18: NJOGIS terms (see spec §16); USGS 3D Elevation Program, 1 m DEM NJ_NE6County_B23: public domain. Contains data available under the Open Database License (ODbL) 1.0.",
+   "archimap_licenses": "Licenses: Overture Maps buildings 2026-10-21.0: ODbL-1.0; Overture Maps transportation segments 2026-10-21.0: ODbL-1.0; NJ Parcels and MOD-IV Composite 2026-08-18: NJOGIS terms; USGS 3D Elevation Program, 1 m DEM NJ_NE6County_B23: public domain. Contains data available under the Open Database License (ODbL) 1.0.",
    "archimap_origin_easting_m": "569800",
    "archimap_origin_lat": "40.7438472",
    "archimap_origin_lon": "-74.1732475",
@@ -1044,7 +1044,7 @@
   "metadata": {
    "archimap_attribution": "Data: © Overture Maps Foundation; Microsoft ML Buildings; © OpenStreetMap contributors; TomTom; NJ Office of GIS (NJOGIS); county tax boards; NJ Division of Taxation; U.S. Geological Survey, 3D Elevation Program.",
    "archimap_crs": "EPSG:32618",
-   "archimap_licenses": "Licenses: Overture Maps buildings 2026-10-21.0: ODbL-1.0; Overture Maps transportation segments 2026-10-21.0: ODbL-1.0; NJ Parcels and MOD-IV Composite 2026-08-18: NJOGIS terms (see spec §16); USGS 3D Elevation Program, 1 m DEM NJ_NE6County_B23: public domain. Contains data available under the Open Database License (ODbL) 1.0.",
+   "archimap_licenses": "Licenses: Overture Maps buildings 2026-10-21.0: ODbL-1.0; Overture Maps transportation segments 2026-10-21.0: ODbL-1.0; NJ Parcels and MOD-IV Composite 2026-08-18: NJOGIS terms; USGS 3D Elevation Program, 1 m DEM NJ_NE6County_B23: public domain. Contains data available under the Open Database License (ODbL) 1.0.",
    "archimap_origin_easting_m": "569800",
    "archimap_origin_lat": "40.7438472",
    "archimap_origin_lon": "-74.1732475",

@@ -193,6 +193,36 @@ def test_rail_and_paths_have_their_own_layers(golden: dict) -> None:
     assert dxf["ROAD-CENTERLINE"] + dxf["RAIL-CENTERLINE"] + dxf["PATH-CENTERLINE"] == parts
 
 
+def test_the_license_line_leaves_out_our_own_notes(golden: dict) -> None:
+    assert any("see spec" in s.license for s in golden["meta"].sources)  # the snapshot has one
+    for shown in (
+        golden["meta"].licenses,
+        " ".join(golden["dxf"]["texts"]),
+        " ".join(golden["3dm"]["texts"]),
+    ):
+        assert "see spec" not in shown and "NJOGIS terms" in shown
+
+
+def test_3dm_is_written_in_the_rhino_7_format(golden: dict, tmp_path: Path) -> None:
+    path = tmp_path / "site.3dm"
+    path.write_bytes(golden["3dm_bytes"])
+    assert rhino3dm.File3dm.ReadArchiveVersion(str(path)) == 70  # Rhino 7 and 8 both open it
+
+
+def test_dxf_opens_framed_on_the_drawing(golden: dict) -> None:
+    """Spec §5.5: real extents, not ezdxf's ±1e20 placeholders, and a view fitting them."""
+    doc = ezdxf.read(io.StringIO(golden["dxf_bytes"].decode("utf-8")))
+    lo, hi = doc.header["$EXTMIN"], doc.header["$EXTMAX"]
+    xmin, ymin, xmax, ymax = (v * FT for v in golden["model"].boundary.bounds)
+    assert lo[0] <= xmin and hi[0] >= xmax and hi[1] >= ymax
+    assert lo[1] < ymin  # the credit block under the site is inside the view too
+    assert max(abs(v) for v in (*lo[:2], *hi[:2])) < 5000
+    (view,) = doc.viewports.get("*Active")
+    assert view.dxf.center[0] == pytest.approx((lo[0] + hi[0]) / 2)
+    assert view.dxf.center[1] == pytest.approx((lo[1] + hi[1]) / 2)
+    assert view.dxf.height >= hi[1] - lo[1]
+
+
 def test_3dm_is_anchored_to_the_earth(golden: dict) -> None:
     assert golden["3dm"]["anchor_lonlat"] == pytest.approx(golden["meta"].origin_lonlat)
 

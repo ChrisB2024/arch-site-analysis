@@ -26,6 +26,7 @@ from sqlalchemy import text
 
 from api import auth, quota
 from sitekit.runstate import Status
+from sitekit.sources.snapshot import public_license
 
 Layer = Literal["site_base"]
 Format = Literal["dxf", "3dm"]
@@ -148,9 +149,9 @@ async def _with_files_and_sources(conn: Any, rows: list) -> list[RunOut]:
             {"ids": ids},
         )
         for source in found.mappings():
-            credits[source["run_id"]].append(
-                {k: source[k] for k in ("id", "version", "license", "attribution")}
-            )
+            credit = {k: source[k] for k in ("id", "version", "license", "attribution")}
+            credit["license"] = public_license(credit["license"])  # as students see it (§5.5)
+            credits[source["run_id"]].append(credit)
     out = []
     for row in rows:
         options = _json(row["options"]) or {}

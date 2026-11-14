@@ -60,7 +60,7 @@ SOURCES: dict[str, SourceSpec] = {
             id="nj-modiv-parcels",
             name="NJ Parcels and MOD-IV Composite",
             version="",  # filled at build time from the layer's last edit date
-            license="NJOGIS terms (see spec §16)",
+            license="NJOGIS terms of use",  # still to verify (spec §7)
             attribution="NJ Office of GIS (NJOGIS); county tax boards; NJ Division of Taxation",
             url=NJ_PARCELS_LAYER,
         ),

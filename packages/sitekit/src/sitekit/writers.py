@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import ezdxf
 import ezdxf.bbox
+import ezdxf.zoom
 import numpy as np
 import rhino3dm
 import shapely
@@ -34,7 +35,7 @@ from shapely.geometry import LineString, Polygon
 
 from sitekit.build import SiteModel
 from sitekit.layers import _parts
-from sitekit.sources.snapshot import SourceRef
+from sitekit.sources.snapshot import SourceRef, public_license
 
 UNITS = {"m": 1.0, "ft": 1 / 0.3048}  # model meters → file units
 DXF_INSUNITS = {"ft": 2, "m": 6}
@@ -67,6 +68,7 @@ RHINO_LAYER = {key: path for key, _, path, _ in LAYERS}
 HIDDEN_3DM = frozenset({"parcel_labels", "attribution", "origin"})  # off when the file opens
 CENTERLINE_LAYER = {"road": "centerlines", "rail": "rail", "path": "paths"}  # by Centerline.kind
 CREDIT_FONT_HEIGHT = 10  # Rhino's default dot is 14; the credit line is long
+RHINO_FILE_VERSION = 7  # the Rhino 7 file format: Rhino 7 and 8 both open it (spec §5.5)
 ACI_RGB = {1: (255, 0, 0), 3: (0, 160, 0), 4: (0, 160, 200), 5: (40, 90, 200), 6: (200, 0, 200)}
 ACI_RGB |= {7: (30, 30, 30), 8: (130, 130, 130), 9: (190, 190, 190), 30: (160, 90, 20)}
 ACI_RGB |= {32: (200, 160, 110), 250: (51, 51, 51)}
@@ -139,7 +141,10 @@ class ExportMeta:
     @property
     def licenses(self) -> str:
         """The data-license line. ODbL data is labeled as such in every file (§16-15)."""
-        parts = [f"{clean(s.name)} {clean(s.version)}: {clean(s.license)}" for s in self.sources]
+        parts = [
+            f"{clean(s.name)} {clean(s.version)}: {clean(public_license(s.license))}"
+            for s in self.sources
+        ]
         parts = list(dict.fromkeys(parts))
         line = "Licenses: " + "; ".join(parts) + "."
         if any("ODbL" in s.license for s in self.sources):
@@ -261,9 +266,26 @@ def write_dxf(model: SiteModel, meta: ExportMeta) -> bytes:
     msp.add_line((-h, 0), (h, 0), dxfattribs={"layer": DXF_LAYER["origin"]})
     msp.add_line((0, -h), (0, h), dxfattribs={"layer": DXF_LAYER["origin"]})
 
+    # The drawing says where it is, and opens framed on it (spec §5.5).
+    # ezdxf writes $EXTMIN / $EXTMAX from the model space layout's own extents.
+    box = _extents(msp)
+    msp.reset_extents(box.extmin, box.extmax)
+    ezdxf.zoom.window(msp, box.extmin, box.extmax)
+
     out = io.StringIO()
     doc.write(out)
     return out.getvalue().encode("utf-8")
+
+
+def _extents(msp) -> "ezdxf.math.BoundingBox":
+    """Everything drawn, without measuring text (that needs font files): a text counts by
+    its anchor and its height. Lot labels are anchored inside their lot, and the credit
+    block under the site is narrower than it."""
+    box = ezdxf.bbox.extents(e for e in msp if e.dxftype() != "TEXT")
+    for t in msp.query("TEXT"):
+        x, y, z = t.dxf.insert
+        box.extend([(x, y, z), (x, y + t.dxf.height, z)])
+    return box
 
 
 def inspect_dxf(data: bytes) -> dict:
@@ -439,7 +461,9 @@ def write_3dm(model: SiteModel, meta: ExportMeta) -> bytes:
         where = rhino3dm.Point3d(x0, y0 - i * 3 * h, z0)
         file.Objects.AddTextDot(clean(line), where, attrs(key))
     file.Objects.AddPoint(rhino3dm.Point3d(0, 0, 0), attrs("origin", name="origin 0,0"))
-    return base64.b64decode(file.Encode())  # Encode() gives the file as base64 text
+    options = rhino3dm.File3dmWriteOptions()
+    options.Version = RHINO_FILE_VERSION
+    return base64.b64decode(file.Encode(options))  # Encode() gives the file as base64 text
 
 
 def inspect_3dm(data: bytes) -> dict:

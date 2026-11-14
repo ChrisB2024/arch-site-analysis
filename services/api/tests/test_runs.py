@@ -210,7 +210,8 @@ def test_a_partial_run_lists_what_is_missing_and_its_sources(
     version = uuid.uuid4().hex  # sources are shared by every test: keep this one unique
     query(
         "INSERT INTO sources (id, version, name, license, attribution, url, retrieved_at) "
-        "VALUES ('test-buildings', $1, 'Buildings', 'ODbL-1.0', '© Someone', 'https://x', now())",
+        "VALUES ('test-buildings', $1, 'Buildings', 'ODbL-1.0 (see spec §16)', '© Someone', "
+        "'https://x', now())",
         version,
     )
     query(
@@ -231,7 +232,7 @@ def test_a_partial_run_lists_what_is_missing_and_its_sources(
         {
             "id": "test-buildings",
             "version": version,
-            "license": "ODbL-1.0",
+            "license": "ODbL-1.0",  # our own note left out (spec §5.5)
             "attribution": "© Someone",
         }
     ]

@@ -96,6 +96,19 @@ def test_build_refuses_a_non_empty_directory(tmp_path: Path) -> None:
         snapshot.build(GOLDEN / "boundary.geojson", tmp_path, name="t", version="0")
 
 
+@pytest.mark.parametrize(
+    ("recorded", "shown"),
+    [
+        ("NJOGIS terms (see spec §16)", "NJOGIS terms"),
+        ("ODbL-1.0", "ODbL-1.0"),
+        ("public domain (See spec §7, verify)", "public domain"),
+        ("CC BY 4.0 (attribution required)", "CC BY 4.0 (attribution required)"),
+    ],
+)
+def test_students_see_a_license_without_our_notes(recorded: str, shown: str) -> None:
+    assert snapshot.public_license(recorded) == shown
+
+
 def test_every_source_carries_license_and_attribution() -> None:
     manifest = snapshot.verify(GOLDEN / "snapshot")
     for layer in manifest["layers"].values():

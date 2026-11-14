@@ -13,6 +13,7 @@ caught at worker start).
 import datetime
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -184,6 +185,15 @@ class SourceRef:
     license: str
     attribution: str
     url: str
+
+
+_INTERNAL_NOTE = re.compile(r"\s*\(see spec[^)]*\)", re.IGNORECASE)
+
+
+def public_license(text: str) -> str:
+    """A source's license as students see it (spec §5.5): without our notes to ourselves,
+    like the "(see spec §16)" that `newark-downtown`'s manifest carries for NJOGIS."""
+    return _INTERNAL_NOTE.sub("", text).strip()
 
 
 @dataclass(frozen=True)
