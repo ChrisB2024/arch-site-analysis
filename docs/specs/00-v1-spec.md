@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-51; §5.7 sheets and presets); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-51; §5.7 sheets and presets; §8 step 6 and options); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -557,7 +557,13 @@ Pure function of (boundary, site, options, snapshot). Used identically by the CL
 | 8 | verify: re-open each file; check units, origin, attribution (the full credit in the file; on a layer that is switched on, the DXF's full credit or the 3DM's credit line), geometry inside boundary | 100% |
 
 - **Step 4 clipping.** Buildings and parcels are clipped to the boundary. Road centerlines and terrain cover the read area (boundary + 50 m): a street drawn along the boundary still has a curb inside it, and contours need terrain past the line. M4 clips what it builds from them with M3's clip functions, so T3 has one implementation.
-- **Returns** `ExportBundle {files, sources_used, missing[], stats}`.
+- **Step 6 and sheets (Phase 3).** Step 6 builds the diagrams named in `layers` (all but `site_base`) with M5. Step 7 writes the site base in each CAD format asked for (`dxf`, `3dm`), and each diagram as a sheet in each sheet format asked for (`svg`, `png`, `pdf`), styled by `style` (§5.7). Step 8 verifies the sheets as §5.7 says. All or nothing still holds: a sheet that fails to write or verify fails the run.
+- **Options** are refused before anything runs (422 at the API):
+  - `layers` includes `site_base`, has no repeats, and names only diagrams that are built (so far `solid_void`)
+  - `formats`: at least one, no repeats
+  - a sheet format needs a diagram, and a diagram needs a sheet format: nothing asked for is silently skipped
+  - `style` is a preset id (default `plain`, §16-12)
+- **Returns** `ExportBundle {files, sheets, sources_used, missing[], stats}`: `files` is the site base by format, `sheets` the diagrams by (diagram, format).
 - **On failure** returns `PipelineError(code, layer)`.
 - **Worker's part after the pipeline:** upload to `runs/{run_id}/{artifact_id}.{kind}`, then commit artifact rows + status in one transaction.
 
@@ -586,7 +592,7 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | **M4 `sitekit.build`** | `LayerSet` | `SiteModel` | buildings sit on terrain; every building has `height_source` | — |
 | **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, the diagrams asked for | `DiagramSet` (§5.7: groups per symbol type) | P4; T1; never sees the preset; field layers empty | — |
 | **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources); for sheets (Ph 3), a `DiagramSet` + preset | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
-| **M7 `sitekit.pipeline`** | `Site`, options, snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
+| **M7 `sitekit.pipeline`** | `Site`, options (layers, formats, style, unit), snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
 | **M8 `services/api`** | HTTP; the snapshot (`SNAPSHOT_DIR`: mounted locally, fetched from the bucket hosted, §7), for the data area and the lots | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
 | **M9 `services/worker`** | a claimed `runs` row; the snapshot, as M8 | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
 | **M10 storage** (api + worker) | ids, bytes | keys, signed URLs | keys from ids only | scoped credentials |
@@ -752,6 +758,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | Worker claim / heartbeat / commit with attempt token | web UI wiring (M12) |
 | Pipeline orchestration (M7): written by the agent at Chris's request (2026-11-10); Chris reviews it and explains it back before merge | compose, CI, Alembic setup |
 | Diagram rules (M5, §5.7), from a scaffold with failing tests (Chris, 2026-11-16) | sheet writers: SVG, PNG, PDF (M6) |
+| Pipeline step 6, sheets and their checks (M7, §8), from a scaffold with failing tests (Chris, 2026-11-19) | |
 | | Brief-guided analysis (§17): written by the agent (Chris, 2026-11-11); Chris reviews it and explains it back before merge |
 | | Lots (M13, §5.6): written by the agent (Chris, 2026-11-12) |
 
