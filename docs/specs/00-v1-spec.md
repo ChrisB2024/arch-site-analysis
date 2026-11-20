@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-51; §5.7 sheets and presets; §8 step 6 and options; 2026-11-20 sheets end to end: §5.1 `--layers` / `--style`, §5.3 diagram runs and sheet downloads, §6.1 `artifacts.layer`); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -196,10 +196,11 @@ Rules:
 sitekit snapshot build --region area.geojson --name golden-washington-park --version 2026.11 --out <new dir>
 sitekit snapshot verify <dir>
 sitekit run --boundary area.geojson [--site lot.geojson] \
-            --formats dxf,3dm --unit ft --snapshot ./snapshots/2026.11 --out ./out
+            --formats dxf,3dm --unit ft --snapshot ./snapshots/2026.11 --out ./out \
+            [--layers site_base,solid_void --style plain]
 ```
 
-- `run` writes the files plus `manifest.json` = `{snapshot, crs, origin, unit, sources[], missing[], height_stats}`.
+- `run` writes `site.<format>` for the site base, `<diagram>.<format>` for each sheet (e.g. `solid_void.pdf`), plus `manifest.json` = `{snapshot, crs, origin, unit, sources[], missing[], height_stats}`.
 - Exit codes:
 
 | Code | Meaning |
@@ -250,7 +251,8 @@ Every error names the field that failed (`boundary` or `site`).
 | `POST /projects/{id}/runs` | `{layers[], formats[], style, unit}` + header `Idempotency-Key` | 202 `{run_id}` | 403 `quota_exceeded` / `area_exceeds_plan`, 404, 409 `idempotency_conflict`, 422, 429 |
 | `GET /projects/{id}/runs` | — | 200 `[Run]`, newest first, at most 20 | 404 |
 | `GET /runs/{id}` | — | 200 Run | 404 |
-| `GET /runs/{id}/files/{kind}` | — | 200, the file as an attachment | 404 |
+| `GET /runs/{id}/files/{kind}` | — | 200, the site base file as an attachment | 404 |
+| `GET /runs/{id}/files/{layer}/{kind}` | — | 200, a diagram's sheet as an attachment | 404 |
 | `POST /runs/{id}/retry` | header `Idempotency-Key` | 202 `{run_id}` | 403, 404, 409 `not_failed`, 429 |
 | `GET /usage` | — | 200 `{runs_left, runs_limit, period_end, max_area_km2}` | — |
 | `GET /sources?bbox=` | — | 200 `[{id, version, name, license, attribution, coverage: full\|partial\|none}]` | 422 |
@@ -278,16 +280,19 @@ Payload shapes:
 
 // Run
 { "id": "uuid", "status": "partial", "progress": 100,
-  "created_at": "2026-11-12T15:00:00Z", "formats": ["3dm", "dxf"], "unit": "ft",
+  "created_at": "2026-11-12T15:00:00Z", "layers": ["site_base", "solid_void"],
+  "formats": ["3dm", "dxf", "pdf"], "unit": "ft", "style": "plain",
   "missing": [{ "layer": "zoning_uses", "reason": "no_coverage" }],
   "error_code": null,
-  "artifacts": [{ "kind": "dxf", "url": "/runs/<id>/files/dxf", "bytes": 482113, "sha256": "…" }],
+  "artifacts": [{ "layer": "site_base", "kind": "dxf", "url": "/runs/<id>/files/dxf", "bytes": 482113, "sha256": "…" },
+                { "layer": "solid_void", "kind": "pdf", "url": "/runs/<id>/files/solid_void/pdf", "bytes": 91204, "sha256": "…" }],
   "sources": [{ "id": "overture-buildings", "version": "2026-10-15.0",
                 "license": "ODbL-1.0", "attribution": "© OpenStreetMap contributors, Overture Maps Foundation" }] }
 ```
 
-- `artifacts` is empty unless the run is `succeeded` / `partial`. Each `url` is a path on this API.
-- A download is sent as `Content-Disposition: attachment` with **no file name**. The web app names the file from the project name (the link's `download` attribute), in the student's own browser, so no user input ever reaches a header the server writes (S4).
+- `artifacts` is empty unless the run is `succeeded` / `partial`. Each `url` is a path on this API. The site base comes first, then each diagram's sheets; within each, by format.
+- `style` is `null` for a run without a diagram: it changes nothing there.
+- A download is sent as `Content-Disposition: attachment` with **no file name**, and `Content-Security-Policy: sandbox`, so an SVG opened from it can't run anything (B6). The web app names the file from the project name (the link's `download` attribute), in the student's own browser, so no user input ever reaches a header the server writes (S4).
 - Option values:
 
 | Option | Allowed values |
@@ -297,7 +302,8 @@ Payload shapes:
 | `style` | one of 3 preset ids (names §16-12) |
 | `unit` | `m`, `ft` |
 
-- **Until Phase 3 ships diagrams**, a run can only ask for the site base: `layers` may only name `site_base`, `formats` only `dxf` and `3dm`, and `style` is not accepted. Anything else is 422.
+- **What is built so far** (Phase 3): `layers` may name `site_base` and `solid_void`, and `style` only `plain`. Anything else is 422. The pipeline's option rules (§8) are checked at submit, so a sheet format without a diagram, or a diagram without a sheet format, is 422 `invalid_options` with a message naming what to fix, and no run is made.
+- **Canonical options.** Stored and hashed as `{layers, formats, unit}`, sorted and without repeats, plus `style` (default `plain`) when the run has a diagram. A run without a diagram has no style, so sending one or not is the same request.
 - **Idempotency.** Same key + same body → the same `run_id`. Same key + different body → 409.
   - `Idempotency-Key` is required on both run-creating routes: 1–128 visible ASCII characters. Missing or malformed → 422.
   - "Same body" means the same choices: order and repeats in `layers` / `formats` don't matter.
@@ -345,7 +351,7 @@ There is no job message. A worker claims a `queued` row from `runs` (§4.1) and 
 | — | `Meta::Credit` | the 3DM's one visible credit line |
 | `FIELD-ACTIVITY`, `-ATTITUDES`, `-SENSORY`, `-UTILITIES` | `Field::Activity`, … | empty field-only layers (§16-18) |
 
-Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. The student can then redraw over each group separately.
+Diagram SVGs use one group per symbol type: `FIG-VOID`, `FIG-SOLID`, `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. Every diagram also has the base groups `SITE-LOT` (if a lot was given) and `SITE-BOUNDARY`, named like their DXF layers. The student can then redraw over each group separately.
 
 ---
 
@@ -373,6 +379,57 @@ Drawing an outline is the hard way to say where a site is. A student can instead
 - The route proposes; `POST /projects` still decides. The student may drag the proposed boundary's corners before saving, and what they save is validated again like any other input.
 - **Where it runs:** the lots are held in the API's memory, read from the snapshot at start-up (§16-35).
 - **In the web app** the student picks how much to include around the lot: 250, 500 or 1,000 ft (§16-36).
+
+### 5.7 Diagrams (Phase 3)
+
+A **diagram** is a list of **groups**, drawn back to front. A group is one symbol type:
+
+| Field | Meaning |
+|---|---|
+| `id` | the SVG group's name (§5.5), capitals, digits and hyphens |
+| `role` | what a preset styles. The roles are a fixed list, and every preset styles every role, so a group without a style can't exist |
+| `shapes` | geometry in local meters on the 1 mm grid, inside the boundary (T3) |
+| `estimated` | true when the shapes come from an estimate (P2) |
+
+- **M5 never sees the preset.** It decides what is drawn; the sheet writer (M6) applies the preset, which decides how. A preset can therefore change a color or a line weight, never a shape.
+- **P4.** A diagram holds conditions only. The group ids a diagram may use are listed here; anything else fails its tests.
+- **T1.** Shapes are normalized and sorted by their bounding box (`minx, miny, maxx, maxy`), so the order buildings arrive in never changes the diagram. Two shapes with the same box are ordered by their geometry's bytes (WKB).
+- **T3 has one implementation.** M5 doesn't clip. M4 hands it buildings already clipped to the boundary; a shape that leaves the boundary is refused, never trimmed.
+
+**Solid–void** (`solid_void`). Groups, back to front:
+
+| Group | Role | Shapes |
+|---|---|---|
+| `FIG-VOID` | `void` | the boundary minus the solids |
+| `FIG-SOLID` | `solid` | the model's buildings, merged where they touch or overlap: one polygon per connected mass |
+| `SITE-LOT` | `lot` | the site lot's outline; the group is left out when the run has no lot |
+| `SITE-BOUNDARY` | `boundary` | the analysis area's outline |
+
+- **Solids and void tile the boundary:** together they cover it exactly and they never overlap (to the 1 mm grid). A preset can then draw either one dark.
+- **A courtyard is void.** A hole in a building stays a hole in its solid.
+- **Buildings only (default, §16-47).** Tree canopy is not drawn: no snapshot has it.
+- **Touching means touching (default, §16-48).** Buildings merge only where their footprints share an edge or overlap. A gap in the data, however small, stays a gap: nothing is repaired.
+- Underground buildings are already left out of the model (M4). Building parts above ground level, such as skybridges, count as solid (default, §16-49).
+- No estimates: footprints are data, and heights aren't used.
+
+**Sheets** (M6). One sheet per diagram, written as SVG, PDF and PNG from one drawing, so the three formats show the same thing. Sheets are printed as they are, at a stated scale (Chris, 2026-11-19):
+
+- **Scale.** The largest scale on the ladder at which the area fits on the largest page (default, §16-50):
+  - ft: 1" = 100'-0", 200'-0", 400'-0", 800'-0"
+  - m: 1:1000, 1:2000, 1:5000, 1:10 000
+- **Page.** At that scale, the smallest ARCH sheet that fits the area: A 9 × 12", B 12 × 18", C 18 × 24", D 24 × 36", E 36 × 48", portrait or landscape, whichever the area's shape fits first. An area that fits no ARCH E sheet even at the smallest scale fails the run with `write_failed` (default, §16-51); a run fails before anything is charged (P3).
+- **Layout.** A 1/2" margin. The drawing area has a border, and the boundary's bounding box sits centered in it with at least 1/4" clear. Under it, the footer:
+  - the diagram's title, the snapshot and the run id
+  - a scale bar and the scale in words; a north arrow pointing to true north (UTM grid north is off by about half a degree in Newark)
+  - the full attribution, licenses and origin text (P1)
+- **Groups.** Each diagram group is one named SVG group (§5.5). Groups are drawn back to front in the diagram's order, styled by the preset for their role.
+- **Text.** Data text is plain text: escaped, never read as markup or math. The font is DejaVu Sans, which ships with the drawing library, so no system font changes the output (T1). SVG text stays text, so it can be edited; the PDF embeds the font.
+- **PNG** at 200 dpi, lowered so the long side is at most 6000 px.
+- **Metadata:** the `archimap_` strings (§5.5) as JSON in the SVG's `<metadata>` description; as PDF document info entries; as PNG text chunks.
+- **B6.** No scripts, external references, embedded images or foreign objects in an SVG or PDF.
+- **Verify (§8 step 8).** SVG and PDF are re-opened: the metadata matches, and the full attribution is in the sheet's text. A PNG is re-opened, and its metadata and pixel size are checked. Its footer is drawn by the same code as the SVG and PDF, which are checked, but text in pixels can't be read back.
+
+**Presets.** A preset styles every role (§5.7): fill, stroke color and width in points, optional dash. A preset without a style for a role can't be made. Until Chris designs the three (§16-12), there is one rough preset, `plain`: black solids, white void, the site lot in red, the boundary in black and heaviest.
 
 ---
 
@@ -415,9 +472,12 @@ runs         id uuid pk, project_id, user_id, status run_status, options jsonb,
              check (attempt between 0 and max_attempts),
              index (user_id, created_at)
 
-artifacts    id uuid pk, run_id → runs, kind artifact_kind, storage_key text unique,
-             bytes bigint, sha256 char(64), created_at,
-             unique (run_id, kind),
+artifacts    id uuid pk, run_id → runs, layer text, kind artifact_kind,
+             storage_key text unique, bytes bigint, sha256 char(64), created_at,
+             unique (run_id, layer, kind),
+             check (layer ~ '^[a-z][a-z0-9_]{0,31}$'),
+             -- the site base is the CAD files, a diagram is the sheets
+             check ((layer = 'site_base') = (kind in ('dxf', '3dm'))),
              check (storage_key = 'runs/' || run_id || '/' || id || '.' || kind)
 
 sources      (id text, version text) pk, name, license, attribution, url,
@@ -506,9 +566,15 @@ Pure function of (boundary, site, options, snapshot). Used identically by the CL
 | 8 | verify: re-open each file; check units, origin, attribution (the full credit in the file; on a layer that is switched on, the DXF's full credit or the 3DM's credit line), geometry inside boundary | 100% |
 
 - **Step 4 clipping.** Buildings and parcels are clipped to the boundary. Road centerlines and terrain cover the read area (boundary + 50 m): a street drawn along the boundary still has a curb inside it, and contours need terrain past the line. M4 clips what it builds from them with M3's clip functions, so T3 has one implementation.
-- **Returns** `ExportBundle {files, sources_used, missing[], stats}`.
+- **Step 6 and sheets (Phase 3).** Step 6 builds the diagrams named in `layers` (all but `site_base`) with M5. Step 7 writes the site base in each CAD format asked for (`dxf`, `3dm`), and each diagram as a sheet in each sheet format asked for (`svg`, `png`, `pdf`), styled by `style` (§5.7). Step 8 verifies the sheets as §5.7 says. All or nothing still holds: a sheet that fails to write or verify fails the run.
+- **Options** are refused before anything runs (422 at the API):
+  - `layers` includes `site_base`, has no repeats, and names only diagrams that are built (so far `solid_void`)
+  - `formats`: at least one, no repeats
+  - a sheet format needs a diagram, and a diagram needs a sheet format: nothing asked for is silently skipped
+  - `style` is a preset id (default `plain`, §16-12)
+- **Returns** `ExportBundle {files, sheets, sources_used, missing[], stats}`: `files` is the site base by format, `sheets` the diagrams by (diagram, format).
 - **On failure** returns `PipelineError(code, layer)`.
-- **Worker's part after the pipeline:** upload to `runs/{run_id}/{artifact_id}.{kind}`, then commit artifact rows + status in one transaction.
+- **Worker's part after the pipeline:** upload to `runs/{run_id}/{artifact_id}.{kind}`, then commit artifact rows + status in one transaction. The site base's files and every sheet are artifacts, each with its `layer`. An artifact's id comes from its run, layer and kind, so a second attempt overwrites the first attempt's file.
 
 ---
 
@@ -533,9 +599,9 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | **M2 `sitekit.sources`** | region, version | snapshot files + manifest; `SourceRef`s | every read goes through the manifest; no network at run time | HTTPS only, host allowlist, sha256, size caps |
 | **M3 `sitekit.layers`** | snapshot, `Site` | `LayerSet` (local frame, layers, terrain, sources) + `missing[]` + dropped counts | T2, T3 (roads, terrain: read area); stable order; site outside the snapshot → `out_of_snapshot` | data geometry gets M1's checks; failures dropped and counted, never repaired |
 | **M4 `sitekit.build`** | `LayerSet` | `SiteModel` | buildings sit on terrain; every building has `height_source` | — |
-| **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
-| **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
-| **M7 `sitekit.pipeline`** | `Site`, options, snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
+| **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, the diagrams asked for | `DiagramSet` (§5.7: groups per symbol type) | P4; T1; never sees the preset; field layers empty | — |
+| **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources); for sheets (Ph 3), a `DiagramSet` + preset | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
+| **M7 `sitekit.pipeline`** | `Site`, options (layers, formats, style, unit), snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
 | **M8 `services/api`** | HTTP; the snapshot (`SNAPSHOT_DIR`: mounted locally, fetched from the bucket hosted, §7), for the data area and the lots | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
 | **M9 `services/worker`** | a claimed `runs` row; the snapshot, as M8 | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
 | **M10 storage** (api + worker) | ids, bytes | keys, signed URLs | keys from ids only | scoped credentials |
@@ -632,6 +698,8 @@ browser ──poll─────▶ api ──presign──▶ browser ──si
 | | Quota: 10 concurrent submits with 1 credit → exactly 1 run; a failed run frees its credit; expired still counts | every push |
 | | Writers: refuse without sources; escaping (`<script>`, `../`, DXF control codes in names) | every push |
 | | Build: height chain, width chain, contour interval by unit, sliver removal | every push |
+| | Sheets (Ph 3): scale ladder and page choice; drawing to scale; groups in order and styled by the preset; full credits printed; metadata in all three formats; hostile text stays text; same bytes twice; presets refuse missing roles and bad colors | every push |
+| | Diagrams (Ph 3), solid–void: solids and void tile the boundary; touching buildings merge; courtyards stay void; group names and order; building order doesn't matter; 1 mm grid, inside the boundary | every push |
 | | Lots: address search (ranges, renamed streets, town / zip noise, near misses); map view and its cap; outlines (one lot, several, not touching, clipped at the data-area edge, over the plan); only the four S10 fields are exposed | every push |
 | **Property-based** (hypothesis) | random valid polygons in coverage → valid output inside boundary; random garbage → 422 code, never an exception | every push |
 | **Golden** (Phase 1+) | fixed site near NJIT + small frozen snapshot subset, both committed → re-open DXF/3DM; compare layers, entity counts, bboxes, sample coordinates (1 mm), units, origin, attribution. Not byte equality (file timestamps). Goldens change only via `make golden-update` + reviewed diff | every push |
@@ -681,6 +749,10 @@ Don't start the next phase until the current phase's tests pass.
 
 **Result (2026-11-07):** in the golden snapshot, 162 of 454 Overture buildings (36%) have a height, and 269 (59%) have neither height nor floors. **LiDAR heights move into Phase 3.** Meanwhile, the height chain adds MOD-IV stories (`BLDG_DESC`) after Overture floors.
 
+**Phase 3 order (2026-11-16).** Solid–void is built first. It needs no new data, and it brings the whole sheet pipeline into existence: M5, the SVG/PNG/PDF writers, one preset, the run options and the web controls. The order of the other pieces (zoning + uses, circulation, climate, LiDAR heights, field-only layers) is not decided yet.
+
+**Assumption A2.** Solid–void is a diagram students have to produce for reviews, so shipping it first is useful on its own. Not validated: we don't know which diagram the first student tester needs next, or what they draw it in (Chris's call, 2026-11-16). The first student who downloads a solid–void sheet tells us; if they need a different diagram first, that one moves up.
+
 ---
 
 ## 15. Who builds what
@@ -694,6 +766,8 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | Quota hold transaction (§6.2) | writers (M6) |
 | Worker claim / heartbeat / commit with attempt token | web UI wiring (M12) |
 | Pipeline orchestration (M7): written by the agent at Chris's request (2026-11-10); Chris reviews it and explains it back before merge | compose, CI, Alembic setup |
+| Diagram rules (M5, §5.7), from a scaffold with failing tests (Chris, 2026-11-16) | sheet writers: SVG, PNG, PDF (M6) |
+| Pipeline step 6, sheets and their checks (M7, §8), from a scaffold with failing tests (Chris, 2026-11-19) | |
 | | Brief-guided analysis (§17): written by the agent (Chris, 2026-11-11); Chris reviews it and explains it back before merge |
 | | Lots (M13, §5.6): written by the agent (Chris, 2026-11-12) |
 
@@ -714,7 +788,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 9 | Traffic-volume coverage on local streets | road-class weights where no count exists, marked estimated |
 | 10 | LiDAR heights v1 or v2 | **resolved by the §14 rule: Phase 3** |
 | 11 | Contour interval | 1 m / 2 ft, major every 5th |
-| 12 | The 3 style presets: names and look | Chris designs them in Phase 3 |
+| 12 | The 3 style presets: names and look | Chris designs them in Phase 3. Until then, one rough preset, `plain` (§5.7; Chris, 2026-11-19) |
 | 13 | A1 targets | 50% activation, 30% retention |
 | 14 | Where it runs for real students (VPS? reference machine for the 60 s test?) and TLS setup | **resolved 2026-11-12 (Chris): Railway + Vercel** (§2). TLS from both hosts. The 60 s test runs on the Railway worker. How-to: `docs/deploying.md` |
 | 15 | ODbL: are DXF/3DM exports Produced Works or Derivative Databases? | treat as possibly derivative: label exported data "available under ODbL" in every file |
@@ -749,6 +823,11 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 44 | §5.6: the lot picker lists each condominium unit as its own lot, with a small outline inside the building's lot (§7). Merge the units as M3 does, so clicking a condo building picks the whole lot? | not yet: exports merge them. Merge in M13 next |
 | 45 | 3DM draped lines: a bridge's or tunnel's centerline and road edge follow the ground under it (a bridge dips into the river valley), since decks aren't modeled | accept for v1 |
 | 46 | Address search across towns: the first test's "101 Warren St" found Harrison's lot first (no Newark lot has that number; Newark's "90-102 Warren St" came second). The result list shows the town. Rank by distance to the map view, or ask when an address matches in two towns? | none yet: ask the student which site they meant, then decide |
+| 47 | Solid–void: the taxonomy research lists "buildings + tree canopy". Draw canopy? No snapshot has a canopy source. | buildings only |
+| 48 | Solid–void: neighbors drawn with a few centimeters between them stay separate solids with a hairline of void. Close gaps under some width so a row of houses reads as one block? | no: merge only footprints that touch or overlap |
+| 49 | Solid–void: a skybridge or another part that floats above the ground is drawn as solid, though you can walk under it. Leave these out, or put them in their own group? | solid |
+| 50 | Sheet scales and pages: which scales does a studio print at, and on which paper? | the §5.7 ladder (ft: 1" = 100' to 800'; m: 1:1000 to 1:10 000), ARCH A to E. **Paper resolved 2026-11-19 (Chris):** no cap; a big area prints on ARCH E at the larger scale rather than on smaller paper at a smaller one. The scales are still open |
+| 51 | An area too long for an ARCH E sheet at the smallest scale (a 1 km² strip 10 km long) | the run fails with `write_failed` |
 
 ---
 

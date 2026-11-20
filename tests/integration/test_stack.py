@@ -100,11 +100,11 @@ class Student:
         assert status == 201
         return body["id"]
 
-    def submit(self, project_id: str) -> str:
+    def submit(self, project_id: str, **options: Any) -> str:
         status, body, _ = self.call(
             "POST",
             f"/projects/{project_id}/runs",
-            {"formats": ["dxf", "3dm"], "unit": "ft"},
+            {"formats": ["dxf", "3dm"], "unit": "ft"} | options,
             headers={"Idempotency-Key": str(uuid.uuid4())},
         )
         assert status == 202
@@ -164,6 +164,33 @@ def test_a_site_by_the_park_runs_and_its_files_download() -> None:
         )
         assert headers["Cache-Control"] == "private, no-store"
     assert student.runs_left() == before - 1
+
+
+def test_a_solid_void_run_gives_the_site_base_and_its_sheets() -> None:
+    student = Student()
+    run_id = student.submit(
+        student.project(),
+        layers=["solid_void"],
+        formats=["dxf", "svg", "png", "pdf"],
+    )
+    run = wait_for(student, run_id)
+    assert run["status"] in ("succeeded", "partial"), run
+    assert [(a["layer"], a["kind"]) for a in run["artifacts"]] == [
+        ("site_base", "dxf"),
+        ("solid_void", "pdf"),
+        ("solid_void", "png"),
+        ("solid_void", "svg"),
+    ]
+    starts = {"dxf": b"", "pdf": b"%PDF", "png": b"\x89PNG", "svg": b"<?xml"}
+    for artifact in run["artifacts"]:
+        status, data, headers = student.call("GET", artifact["url"])
+        assert status == 200
+        assert (len(data), hashlib.sha256(data).hexdigest()) == (
+            artifact["bytes"],
+            artifact["sha256"],
+        )
+        assert data.startswith(starts[artifact["kind"]]), artifact["kind"]
+        assert "sandbox" in headers["Content-Security-Policy"]
 
 
 # --- what the sweep handles: dead workers and old runs (spec §4.1) ------------------------

@@ -138,8 +138,8 @@ def scenario(test):
     return needs_db(wrapper)
 
 
-def stored(kind: str = "dxf") -> Stored:
-    return Stored(id=uuid.uuid4(), kind=kind, bytes=1234, sha256=SHA)
+def stored(kind: str = "dxf", layer: str = "site_base") -> Stored:
+    return Stored(id=uuid.uuid4(), layer=layer, kind=kind, bytes=1234, sha256=SHA)
 
 
 # --- claim -------------------------------------------------------------------------------------
@@ -294,11 +294,54 @@ async def test_a_refused_file_undoes_the_whole_commit(w: World) -> None:
     run_id = await w.queued()
     conn = await w.worker()
     claimed = await runs.claim(conn)
-    twice = [stored("dxf"), stored("dxf")]  # the table allows one file per kind per run
+    twice = [stored("dxf"), stored("dxf")]  # one file per layer and kind per run
     with pytest.raises(asyncpg.UniqueViolationError):
         await runs.complete(conn, run_id, claimed.attempt, artifacts=twice, sources=[])
     assert (await w.run(run_id))["status"] == "running"
     assert await w.own.fetch("SELECT 1 FROM artifacts WHERE run_id = $1", run_id) == []
+
+
+@scenario
+async def test_sheets_are_stored_by_layer(w: World) -> None:
+    run_id = await w.queued()
+    conn = await w.worker()
+    claimed = await runs.claim(conn)
+    # The same format for two diagrams is two files.
+    made = [stored("dxf"), stored("pdf", "solid_void"), stored("pdf", "climate")]
+    assert await runs.complete(conn, run_id, claimed.attempt, artifacts=made, sources=[])
+    files = await w.own.fetch(
+        "SELECT layer, kind::text FROM artifacts WHERE run_id = $1 ORDER BY layer", run_id
+    )
+    assert [tuple(f) for f in files] == [
+        ("climate", "pdf"),
+        ("site_base", "dxf"),
+        ("solid_void", "pdf"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        ("pdf", "site_base"),  # a sheet filed as the site base
+        ("dxf", "solid_void"),  # a CAD file filed as a diagram
+        ("pdf", "../etc"),  # not a name
+    ],
+)
+@needs_db
+def test_a_file_under_the_wrong_layer_undoes_the_whole_commit(file) -> None:
+    @scenario
+    async def check(w: World) -> None:
+        run_id = await w.queued()
+        conn = await w.worker()
+        claimed = await runs.claim(conn)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await runs.complete(
+                conn, run_id, claimed.attempt, artifacts=[stored(), stored(*file)], sources=[]
+            )
+        assert (await w.run(run_id))["status"] == "running"
+        assert await w.own.fetch("SELECT 1 FROM artifacts WHERE run_id = $1", run_id) == []
+
+    check()
 
 
 @scenario

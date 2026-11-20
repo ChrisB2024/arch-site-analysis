@@ -10,10 +10,11 @@ import ezdxf
 import pytest
 from shapely.geometry import box
 
-from sitekit import build, layers, pipeline, writers
+from sitekit import build, diagrams, layers, pipeline, sheets, writers
 from sitekit.cli import main
 from sitekit.geometry import ErrorCode, ValidationError, validate
 from sitekit.pipeline import ExportBundle, Options, PipelineError
+from sitekit.presets import PRESETS
 from sitekit.sources.snapshot import Snapshot
 from sitekit.writers import ExportMeta
 
@@ -54,6 +55,35 @@ def bundle() -> ExportBundle:
 def test_bad_options_are_rejected(kwargs: dict) -> None:
     with pytest.raises(ValueError, match=r"format|unit"):
         Options(**kwargs)
+
+
+DIAGRAM = ("site_base", "solid_void")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "names"),
+    [
+        ({"layers": ()}, "layers"),  # site_base is always included
+        ({"layers": ("solid_void",), "formats": ("svg",)}, "layers"),
+        ({"layers": ("site_base", "site_base")}, "layers"),
+        ({"layers": ("site_base", "zoning_uses")}, "layers"),  # not built yet
+        ({"layers": ("site_base", "proposed_massing")}, "layers"),
+        ({"formats": ("dxf", "svg")}, "format"),  # a sheet, but no diagram to draw
+        ({"layers": DIAGRAM, "formats": ("dxf",)}, "diagram"),  # a diagram, but no sheet
+        ({"layers": DIAGRAM, "formats": ("svg",), "style": "fancy"}, "style"),
+    ],
+)
+def test_options_refuse_what_the_spec_refuses(kwargs: dict, names: str) -> None:
+    with pytest.raises(ValueError, match=names):
+        Options(**kwargs)
+
+
+def test_options_accept_a_diagram_with_a_sheet() -> None:
+    both = Options(layers=("solid_void", "site_base"), formats=("pdf", "dxf"))
+    assert both.diagrams == ("solid_void",)
+    sheet_only = Options(layers=DIAGRAM, formats=("svg",), style="plain")
+    assert sheet_only.diagrams == ("solid_void",)
+    assert Options().diagrams == ()
 
 
 # --- the happy path -----------------------------------------------------------------------
@@ -105,7 +135,7 @@ def test_same_inputs_same_output(bundle: ExportBundle) -> None:
 def test_progress_follows_the_spec_and_ends_at_100() -> None:
     seen: list[int] = []
     pipeline.run(BOUNDARY, None, Options(), snapshot(), run_id="t", progress=seen.append)
-    assert seen == [5, 30, 45, 70, 95, 100]
+    assert seen == [5, 30, 45, 70, 85, 95, 100]  # step 6 reports 85 with or without diagrams
 
 
 def test_a_failed_run_never_reports_100(tmp_path: Path) -> None:
@@ -206,6 +236,151 @@ def test_verification_needs_a_credit_shown_when_the_file_opens(
     assert "no credit is visible" in str(info.value)
 
 
+# --- diagrams and sheets (spec §8 step 6, §5.7) ------------------------------------------
+
+EVERYTHING = Options(layers=DIAGRAM, formats=("dxf", "svg", "pdf", "png"))
+
+
+@pytest.fixture(scope="module")
+def with_sheets() -> ExportBundle:
+    return pipeline.run(BOUNDARY, None, EVERYTHING, snapshot(), run_id="test")
+
+
+def test_the_site_base_and_the_sheets_come_back_apart(with_sheets: ExportBundle) -> None:
+    assert list(with_sheets.files) == ["dxf"]  # only the CAD formats asked for
+    assert list(with_sheets.sheets) == [
+        ("solid_void", "svg"),
+        ("solid_void", "pdf"),
+        ("solid_void", "png"),
+    ]  # formats in the order asked
+
+
+def test_a_sheet_is_the_diagram_in_the_preset(with_sheets: ExportBundle) -> None:
+    model, meta = golden_model()
+    expected = sheets.write_svg(diagrams.solid_void(model), PRESETS["plain"], meta)
+    assert with_sheets.sheets[("solid_void", "svg")] == expected
+
+
+def test_a_run_can_ask_for_sheets_only() -> None:
+    result = pipeline.run(
+        BOUNDARY, None, Options(layers=DIAGRAM, formats=("svg",)), snapshot(), run_id="test"
+    )
+    assert result.files == {} and list(result.sheets) == [("solid_void", "svg")]
+
+
+def test_no_diagram_asked_no_sheets(bundle: ExportBundle) -> None:
+    assert bundle.sheets == {}
+
+
+def test_sheets_are_the_same_whatever_order_things_were_ticked_in(
+    with_sheets: ExportBundle,
+) -> None:
+    ticked = Options(layers=("solid_void", "site_base"), formats=("dxf", "svg", "pdf", "png"))
+    again = pipeline.run(BOUNDARY, None, ticked, snapshot(), run_id="test")
+    assert again.sheets == with_sheets.sheets
+
+
+def test_progress_with_diagrams() -> None:
+    seen: list[int] = []
+    pipeline.run(BOUNDARY, None, EVERYTHING, snapshot(), run_id="t", progress=seen.append)
+    assert seen == [5, 30, 45, 70, 85, 95, 100]
+
+
+def test_a_sheet_that_cant_be_written_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args) -> bytes:
+        raise writers.WriterError("the area doesn't fit an ARCH E sheet")
+
+    monkeypatch.setitem(sheets.WRITERS, "pdf", refuse)
+    with pytest.raises(PipelineError) as info:
+        pipeline.run(BOUNDARY, None, EVERYTHING, snapshot(), run_id="t")
+    assert (info.value.code, info.value.layer) == ("write_failed", "pdf")
+
+
+def test_a_sheet_that_fails_verification_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sheets.WRITERS, "svg", lambda *_args: b"<svg/>")
+    seen: list[int] = []
+    with pytest.raises(PipelineError) as info:
+        pipeline.run(BOUNDARY, None, EVERYTHING, snapshot(), run_id="t", progress=seen.append)
+    assert (info.value.code, info.value.layer) == ("verify_failed", "svg")
+    assert 100 not in seen
+
+
+# --- verifying sheets (spec §5.7 "Verify") -------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def golden_sheets() -> tuple[diagrams.Diagram, ExportMeta, dict[str, bytes]]:
+    model, meta = golden_model()
+    diagram = diagrams.solid_void(model)
+    written = {fmt: sheets.WRITERS[fmt](diagram, PRESETS["plain"], meta) for fmt in sheets.WRITERS}
+    return diagram, meta, written
+
+
+def refused(fmt: str, data: bytes, diagram, meta) -> str:
+    with pytest.raises(PipelineError) as info:
+        pipeline.verify_sheet(fmt, data, diagram, meta)
+    assert (info.value.code, info.value.layer) == ("verify_failed", fmt)
+    return str(info.value)
+
+
+@pytest.mark.parametrize("fmt", ["svg", "pdf", "png"])
+def test_a_good_sheet_passes(golden_sheets, fmt: str) -> None:
+    diagram, meta, written = golden_sheets
+    pipeline.verify_sheet(fmt, written[fmt], diagram, meta)
+
+
+@pytest.mark.parametrize("fmt", ["svg", "pdf", "png"])
+def test_an_unreadable_sheet_is_refused(golden_sheets, fmt: str) -> None:
+    diagram, meta, _ = golden_sheets
+    assert "re-opened" in refused(fmt, b"not a sheet", diagram, meta)
+
+
+@pytest.mark.parametrize("fmt", ["svg", "pdf", "png"])
+def test_a_sheet_in_the_wrong_unit_is_refused(golden_sheets, fmt: str) -> None:
+    diagram, meta, written = golden_sheets
+    metric = dataclasses.replace(meta, unit="m")
+    assert "unit" in refused(fmt, written[fmt], diagram, metric)
+
+
+@pytest.mark.parametrize("fmt", ["svg", "pdf", "png"])
+def test_a_sheet_from_another_run_is_refused(golden_sheets, fmt: str) -> None:
+    diagram, meta, written = golden_sheets
+    other = dataclasses.replace(meta, run_id="another-run")
+    assert "metadata" in refused(fmt, written[fmt], diagram, other)
+
+
+@pytest.mark.parametrize("fmt", ["svg", "pdf", "png"])
+def test_a_sheet_of_another_diagram_is_refused(golden_sheets, fmt: str) -> None:
+    diagram, meta, written = golden_sheets
+    other = dataclasses.replace(diagram, id="zoning_uses")
+    assert "diagram" in refused(fmt, written[fmt], other, meta)
+
+
+@pytest.mark.parametrize("fmt", ["svg", "pdf"])
+def test_a_sheet_without_printed_credits_is_refused(
+    golden_sheets, fmt: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    diagram, meta, _ = golden_sheets
+    monkeypatch.setattr(sheets, "credit_lines", lambda *_args: ())  # metadata still right
+    data = sheets.WRITERS[fmt](diagram, PRESETS["plain"], meta)
+    monkeypatch.undo()
+    assert "attribution" in refused(fmt, data, diagram, meta)
+
+
+def test_an_svg_with_a_script_is_refused(golden_sheets) -> None:
+    diagram, meta, written = golden_sheets
+    data = written["svg"].replace(b"</svg>", b"<script>alert(1)</script></svg>")
+    assert "unsafe" in refused("svg", data, diagram, meta)
+
+
+def test_a_png_of_the_wrong_page_is_refused(golden_sheets, monkeypatch) -> None:
+    diagram, meta, _ = golden_sheets
+    monkeypatch.setattr(sheets, "png_dpi", lambda _size: 50)  # metadata still right
+    data = sheets.write_png(diagram, PRESETS["plain"], meta)
+    monkeypatch.undo()
+    assert "size" in refused("png", data, diagram, meta)
+
+
 # --- sitekit run (spec §5.1) --------------------------------------------------------------
 
 
@@ -259,3 +434,30 @@ def test_cli_exit_code_1_when_the_run_fails(tmp_path: Path, capsys) -> None:
 def test_cli_exit_code_2_for_bad_options_or_files(tmp_path: Path) -> None:
     assert cli(tmp_path, "--formats", "pdf") == 2
     assert cli(tmp_path, boundary=tmp_path / "missing.geojson") == 2
+
+
+def test_cli_writes_each_sheet_by_diagram_and_format(tmp_path: Path) -> None:
+    assert cli(tmp_path, "--layers", "site_base,solid_void", "--formats", "dxf,pdf,svg") == 0
+    out = tmp_path / "out"
+    assert {p.name for p in out.iterdir()} == {
+        "site.dxf",
+        "solid_void.pdf",
+        "solid_void.svg",
+        "manifest.json",
+    }
+    listed = json.loads((out / "manifest.json").read_text())["files"]
+    assert [f["name"] for f in listed] == ["site.dxf", "solid_void.pdf", "solid_void.svg"]
+    assert (out / "solid_void.pdf").read_bytes().startswith(b"%PDF")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("--layers", "site_base,solid_void"),  # a diagram, but no sheet format
+        ("--layers", "solid_void", "--formats", "pdf"),  # no site base
+        ("--layers", "site_base,solid_void", "--formats", "pdf", "--style", "ink"),
+    ],
+)
+def test_cli_exit_code_2_for_bad_diagram_options(tmp_path: Path, extra: tuple) -> None:
+    assert cli(tmp_path, *extra) == 2
+    assert not (tmp_path / "out").exists()

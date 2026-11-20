@@ -33,8 +33,16 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="export a site from a snapshot (M7)")
     run.add_argument("--boundary", type=Path, required=True, help="GeoJSON polygon")
     run.add_argument("--site", type=Path, help="GeoJSON polygon of the lot, inside the boundary")
-    run.add_argument("--formats", default="dxf,3dm", help="comma-separated: dxf, 3dm")
+    run.add_argument(
+        "--formats", default="dxf,3dm", help="comma-separated: dxf, 3dm, and svg, png, pdf"
+    )
     run.add_argument("--unit", default="ft", choices=("ft", "m"))
+    run.add_argument(
+        "--layers",
+        default="site_base",
+        help="comma-separated: site_base, and the diagrams (solid_void) for sheets",
+    )
+    run.add_argument("--style", default="plain", help="the sheets' preset")
     run.add_argument("--snapshot", type=Path, required=True, help="snapshot directory")
     run.add_argument("--out", type=Path, required=True, help="output directory")
     return parser
@@ -57,7 +65,12 @@ def _run(args: argparse.Namespace) -> int:
     from sitekit.sources.snapshot import Snapshot, SnapshotError
 
     try:
-        options = pipeline.Options(formats=tuple(args.formats.split(",")), unit=args.unit)
+        options = pipeline.Options(
+            formats=tuple(args.formats.split(",")),
+            unit=args.unit,
+            layers=tuple(args.layers.split(",")),
+            style=args.style,
+        )
         boundary = _geometry(args.boundary)
         site = _geometry(args.site) if args.site else None
     except (OSError, ValueError) as error:  # unreadable file, bad JSON, bad option
@@ -81,11 +94,14 @@ def _run(args: argparse.Namespace) -> int:
         return 1
 
     args.out.mkdir(parents=True, exist_ok=True)
+    # The site base as site.<format>; each sheet as <diagram>.<format> (spec §5.1).
+    named = [(f"site.{fmt}", data) for fmt, data in bundle.files.items()]
+    named += [(f"{diagram}.{fmt}", data) for (diagram, fmt), data in bundle.sheets.items()]
     files = []
-    for fmt, data in bundle.files.items():
-        (args.out / f"site.{fmt}").write_bytes(data)
+    for name, data in named:
+        (args.out / name).write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
-        files.append({"name": f"site.{fmt}", "bytes": len(data), "sha256": digest})
+        files.append({"name": name, "bytes": len(data), "sha256": digest})
     meta = bundle.meta
     manifest = {
         "status": bundle.status,

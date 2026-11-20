@@ -90,11 +90,14 @@ export type Run = {
   status: RunStatus;
   progress: number;
   created_at: string;
+  layers: string[]; // "site_base", plus the diagrams asked for
   formats: string[];
   unit: "ft" | "m";
+  style: string | null; // the sheets' preset; null without a diagram
   missing: { layer: string; reason: string }[];
   error_code: string | null;
-  artifacts: { kind: string; url: string; bytes: number }[];
+  // `layer` is "site_base" for the CAD files, or the diagram a sheet shows (spec §5.3)
+  artifacts: { layer: string; kind: string; url: string; bytes: number }[];
   sources: { id: string; version: string; license: string; attribution: string }[];
 };
 

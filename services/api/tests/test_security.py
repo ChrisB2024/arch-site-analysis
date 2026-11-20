@@ -51,6 +51,7 @@ OWNED = {
     ("POST", "/projects/{project_id}/runs"): {"json": {"formats": ["dxf"]}},
     ("GET", "/runs/{run_id}"): {},
     ("GET", "/runs/{run_id}/files/{kind}"): {},
+    ("GET", "/runs/{run_id}/files/{layer}/{kind}"): {},
     ("POST", "/runs/{run_id}/retry"): {},
 }
 
@@ -77,8 +78,12 @@ def test_no_route_can_hide_from_the_sweep() -> None:
 
 
 def fill(path: str, project_id=None, run_id=None) -> str:
+    sheet = "{layer}" in path  # a diagram's sheet, else a site base file
     return path.format(
-        project_id=project_id or uuid.uuid4(), run_id=run_id or uuid.uuid4(), kind="dxf"
+        project_id=project_id or uuid.uuid4(),
+        run_id=run_id or uuid.uuid4(),
+        layer="solid_void",
+        kind="svg" if sheet else "dxf",
     )
 
 
@@ -146,22 +151,29 @@ def test_another_students_things_are_404_on_every_route(
 
 
 def finish(query, files, run_id: str) -> None:
-    """Make the run look finished, with its DXF stored."""
-    artifact = uuid.uuid4()
-    key = f"runs/{run_id}/{artifact}.dxf"
-    files.files[key] = b"0\nSECTION\n"
+    """Make the run look finished, with a DXF and a solid-void SVG stored."""
     query(
         "UPDATE runs SET status = 'succeeded', progress = 100, finished_at = now() WHERE id = $1",
         uuid.UUID(run_id),
     )
-    query(
-        "INSERT INTO artifacts (id, run_id, kind, storage_key, bytes, sha256) "
-        "VALUES ($1, $2, 'dxf', $3, 10, $4)",
-        artifact,
-        uuid.UUID(run_id),
-        key,
-        "a" * 64,
-    )
+    for layer, kind, data in (
+        ("site_base", "dxf", b"0\nSECTION\n"),
+        ("solid_void", "svg", b"<svg/>"),
+    ):
+        artifact = uuid.uuid4()
+        key = f"runs/{run_id}/{artifact}.{kind}"
+        files.files[key] = data
+        query(
+            "INSERT INTO artifacts (id, run_id, layer, kind, storage_key, bytes, sha256) "
+            "VALUES ($1, $2, $3, $4::artifact_kind, $5, $6, $7)",
+            artifact,
+            uuid.UUID(run_id),
+            layer,
+            kind,
+            key,
+            len(data),
+            "a" * 64,
+        )
 
 
 # --- expired links are refused (S2) ------------------------------------------------------------

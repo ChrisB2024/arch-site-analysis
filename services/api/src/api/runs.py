@@ -8,8 +8,8 @@ retry a failed one.
   project was deleted, and a malformed id are all the same 404.
 - Files are streamed through the API, to the logged-in owner only (spec S5). The store is
   never exposed to the browser.
-- Until Phase 3 ships diagrams, only the site base can be asked for: `layers` may only
-  name `site_base`, `formats` may only name `dxf` and `3dm`, and there is no `style`.
+- Options are checked by the pipeline's own rules (`sitekit.pipeline.Options`, spec §8)
+  before anything is held, so a run the worker would refuse is never queued or charged.
 """
 
 import hashlib
@@ -25,17 +25,26 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from api import auth, quota
+from sitekit import pipeline
 from sitekit.runstate import Status
 from sitekit.sources.snapshot import public_license
 
-Layer = Literal["site_base"]
-Format = Literal["dxf", "3dm"]
+# What is built so far (spec §5.3). A test keeps these equal to the pipeline's.
+Layer = Literal["site_base", "solid_void"]
+Format = Literal["dxf", "3dm", "svg", "png", "pdf"]
+Style = Literal["plain"]
 # What a client may send as a key: 1 to 128 visible ASCII characters (a UUID fits).
 KEY_PATTERN = r"^[\x21-\x7e]{1,128}$"
 
 # Only a finished run has files. An expired run's files are already deleted (spec §4.1).
 DOWNLOADABLE = (Status.SUCCEEDED.value, Status.PARTIAL.value)
-MEDIA_TYPES = {"dxf": "image/vnd.dxf", "3dm": "model/vnd.3dm"}
+MEDIA_TYPES = {
+    "dxf": "image/vnd.dxf",
+    "3dm": "model/vnd.3dm",
+    "svg": "image/svg+xml",
+    "png": "image/png",
+    "pdf": "application/pdf",
+}
 MAX_LISTED = 20  # a project's runs, newest first
 _RUN = (
     "SELECT r.id, r.status::text AS status, r.progress, r.missing, r.error_code, "
@@ -59,6 +68,7 @@ class RunIn(BaseModel):
     layers: list[Layer] = Field(default_factory=list, max_length=8)
     formats: list[Format] = Field(min_length=1, max_length=8)
     unit: Literal["m", "ft"] = "ft"  # spec §16-2
+    style: Style | None = None  # `plain` when the run has a diagram
 
 
 class Submitted(BaseModel):
@@ -70,8 +80,10 @@ class RunOut(BaseModel):
     status: str
     progress: int
     created_at: datetime
+    layers: list[str]
     formats: list[str]
     unit: str
+    style: str | None
     missing: list[dict[str, str]]
     error_code: str | None
     artifacts: list[dict[str, Any]]
@@ -80,12 +92,19 @@ class RunOut(BaseModel):
 
 def canonical(body: RunIn) -> dict:
     """One spelling per request, so the same choices always hash the same: `site_base` is
-    always there, and order and repeats in the lists don't matter."""
-    return {
-        "layers": sorted({"site_base", *body.layers}),
-        "formats": sorted(set(body.formats)),
-        "unit": body.unit,
-    }
+    always there, and order and repeats in the lists don't matter. `style` is kept only
+    when there is a diagram to style; without one it changes nothing (spec §5.3).
+
+    Raises ValueError, naming what to fix, for options the pipeline refuses (spec §8)."""
+    layers = sorted({pipeline.SITE_BASE, *body.layers})
+    formats = sorted(set(body.formats))
+    checked = pipeline.Options(
+        formats=tuple(formats), unit=body.unit, layers=tuple(layers), style=body.style or "plain"
+    )
+    options: dict[str, Any] = {"layers": layers, "formats": formats, "unit": body.unit}
+    if checked.diagrams:
+        options["style"] = checked.style
+    return options
 
 
 def options_hash(options: dict, retry_of: uuid.UUID | None = None) -> str:
@@ -97,6 +116,19 @@ def options_hash(options: dict, retry_of: uuid.UUID | None = None) -> str:
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+# What the student reads when the pipeline refuses the options (spec §8), by the word its
+# message starts with. Only these two rules can be reached: the types above refuse the rest.
+REASONS = {
+    "format": "SVG, PNG and PDF are diagram sheets: pick a diagram too.",
+    "diagram": "A diagram comes as a sheet: pick SVG, PNG or PDF too.",
+}
+
+
+def _reason(refused: ValueError) -> str:
+    rule = str(refused).partition(":")[0]
+    return REASONS.get(rule, "These options can't be combined.")
 
 
 def _not_found() -> HTTPException:
@@ -120,6 +152,13 @@ def _missing(stored: Any) -> list[dict[str, str]]:
     ]
 
 
+def _file_url(run_id: uuid.UUID, layer: str, kind: str) -> str:
+    """The site base keeps its Phase 2 path; a sheet's path names its diagram too."""
+    if layer == pipeline.SITE_BASE:
+        return f"/runs/{run_id}/files/{kind}"
+    return f"/runs/{run_id}/files/{layer}/{kind}"
+
+
 def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
@@ -132,8 +171,9 @@ async def _with_files_and_sources(conn: Any, rows: list) -> list[RunOut]:
     if ids:
         found = await conn.execute(
             text(
-                "SELECT run_id, kind::text AS kind, bytes, sha256 FROM artifacts "
-                "WHERE run_id = ANY(:ids) ORDER BY kind"
+                "SELECT run_id, layer, kind::text AS kind, bytes, sha256 FROM artifacts "
+                "WHERE run_id = ANY(:ids) "
+                "ORDER BY layer <> 'site_base', layer, kind::text"
             ),
             {"ids": ids},
         )
@@ -161,14 +201,17 @@ async def _with_files_and_sources(conn: Any, rows: list) -> list[RunOut]:
                 status=row["status"],
                 progress=row["progress"],
                 created_at=row["created_at"],
+                layers=list(options.get("layers", [pipeline.SITE_BASE])),
                 formats=list(options.get("formats", [])),
                 unit=options.get("unit", "ft"),
+                style=options.get("style"),
                 missing=_missing(row["missing"]),
                 error_code=row["error_code"],
                 artifacts=[
                     {
+                        "layer": file["layer"],
                         "kind": file["kind"],
-                        "url": f"/runs/{row['id']}/files/{file['kind']}",
+                        "url": _file_url(row["id"], file["layer"], file["kind"]),
                         "bytes": file["bytes"],
                         "sha256": file["sha256"],
                     }
@@ -204,7 +247,14 @@ def router(current_user: Any) -> APIRouter:
     async def submit(
         project_id: str, body: RunIn, key: Key, user: Caller, request: Request
     ) -> Submitted:
-        options = canonical(body)
+        try:
+            options = canonical(body)
+        except ValueError as refused:
+            # The message names an option, never echoes input: every value reaching the
+            # pipeline's rules already passed the Literal types above (spec S3).
+            raise HTTPException(
+                status_code=422, detail={"code": "invalid_options", "reason": _reason(refused)}
+            ) from None
         return await hold(
             request,
             user,
@@ -264,8 +314,9 @@ def router(current_user: Any) -> APIRouter:
             (run,) = await _with_files_and_sources(conn, rows)
             return run
 
-    @routes.get("/runs/{run_id}/files/{kind}")
-    async def download(run_id: str, kind: str, user: Caller, request: Request) -> Response:
+    async def send(
+        run_id: str, layer: str, kind: str, user: auth.User, request: Request
+    ) -> Response:
         """One finished file, to its owner. The storage key comes from the database row.
         The header carries no file name: the web app names the file from the project name
         in the student's own browser, so no user input reaches a header we write (S4)."""
@@ -275,16 +326,18 @@ def router(current_user: Any) -> APIRouter:
                 (
                     await conn.execute(
                         text(
-                            "SELECT a.storage_key, a.kind::text AS kind FROM artifacts a "
+                            "SELECT a.storage_key, a.layer, a.kind::text AS kind FROM artifacts a "
                             "JOIN runs r ON r.id = a.run_id "
                             "JOIN projects p ON p.id = r.project_id "
                             "WHERE r.id = :id AND r.user_id = :user_id "
-                            "AND p.deleted_at IS NULL AND a.kind::text = :kind "
+                            "AND p.deleted_at IS NULL AND a.layer = :layer "
+                            "AND a.kind::text = :kind "
                             "AND r.status::text = ANY(:downloadable)"
                         ),
                         {
                             "id": _id(run_id),
                             "user_id": user.id,
+                            "layer": layer,
                             "kind": kind,
                             "downloadable": list(DOWNLOADABLE),
                         },
@@ -303,7 +356,7 @@ def router(current_user: Any) -> APIRouter:
                 {
                     "user_id": user.id,
                     "run_id": _id(run_id),
-                    "detail": json.dumps({"kind": file["kind"]}),
+                    "detail": json.dumps({"layer": file["layer"], "kind": file["kind"]}),
                 },
             )
         # boto3 is synchronous: keep it off the event loop.
@@ -315,8 +368,24 @@ def router(current_user: Any) -> APIRouter:
                 "Content-Disposition": "attachment",
                 "Cache-Control": "private, no-store",
                 "X-Content-Type-Options": "nosniff",
+                # An SVG opened from here can't run anything, whatever is in it (B6).
+                "Content-Security-Policy": "sandbox; default-src 'none'",
             },
         )
+
+    @routes.get("/runs/{run_id}/files/{kind}")
+    async def download(run_id: str, kind: str, user: Caller, request: Request) -> Response:
+        """A site base file."""
+        return await send(run_id, pipeline.SITE_BASE, kind, user, request)
+
+    @routes.get("/runs/{run_id}/files/{layer}/{kind}")
+    async def download_sheet(
+        run_id: str, layer: str, kind: str, user: Caller, request: Request
+    ) -> Response:
+        """A diagram's sheet. The site base has only the short path, so each file has one."""
+        if layer == pipeline.SITE_BASE:
+            raise _not_found()
+        return await send(run_id, layer, kind, user, request)
 
     @routes.post("/runs/{run_id}/retry", status_code=202, response_model=Submitted)
     async def retry(run_id: str, key: Key, user: Caller, request: Request) -> Submitted:
