@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import ezdxf
+import numpy as np
 import pytest
 import rhino3dm
 from shapely.geometry import Polygon, box
@@ -82,11 +83,144 @@ def test_file_states_unit_origin_snapshot_and_credit(golden: dict, fmt: str) -> 
 
 
 @pytest.mark.parametrize("fmt", ["dxf", "3dm"])
-def test_credit_and_origin_are_visible_in_the_drawing(golden: dict, fmt: str) -> None:
-    visible = " ".join(golden[fmt]["texts"])
-    assert "© OpenStreetMap contributors" in visible
-    assert "Open Database License" in visible
-    assert "Origin 0,0 = EPSG:32618 E 569800 m, N 4510651 m" in visible
+def test_credit_and_origin_are_written_in_the_drawing(golden: dict, fmt: str) -> None:
+    written = " ".join(golden[fmt]["texts"])
+    assert "© OpenStreetMap contributors" in written
+    assert "Open Database License" in written
+    assert "Origin 0,0 = EPSG:32618 E 569800 m, N 4510651 m" in written
+
+
+def test_a_dxf_shows_all_its_text(golden: dict) -> None:
+    assert golden["dxf"]["hidden_layers"] == []
+    assert golden["dxf"]["shown_texts"] == golden["dxf"]["texts"]
+
+
+def test_a_3dm_opens_showing_one_credit_line_and_no_dots_over_the_site(golden: dict) -> None:
+    """Spec §5.5, §16-43: Rhino draws text dots at a fixed size, in front of the model."""
+    info = golden["3dm"]
+    assert info["shown_texts"] == [golden["meta"].credit]
+    assert info["hidden_layers"] == ["Meta::Attribution", "Meta::Origin", "Parcels::Labels"]
+    assert info["counts"]["Parcels::Labels"] > 500  # still there, one click away
+
+
+def test_the_credit_line_is_short_and_names_the_odbl_holders(golden: dict) -> None:
+    credit = golden["meta"].credit
+    assert credit == (
+        "Data: © Overture Maps Foundation, © OpenStreetMap contributors (ODbL). "
+        "Full credits: Meta layers."
+    )
+    file = rhino3dm.File3dm.FromByteArray(golden["3dm_bytes"])
+    (dot,) = [o.Geometry for o in file.Objects if getattr(o.Geometry, "Text", None) == credit]
+    assert dot.FontHeight == writers.CREDIT_FONT_HEIGHT
+    xmin, ymin, xmax, _ = (v * FT for v in golden["model"].boundary.bounds)
+    assert dot.Point.X == pytest.approx((xmin + xmax) / 2) and dot.Point.Y < ymin
+
+
+DRAPED = (
+    "Site::Boundary",
+    "Roads::Edges",
+    "Roads::Centerlines",
+    "Rail::Centerlines",
+    "Paths::Centerlines",
+    "Parcels::Lines",
+    "Parcels::Labels",
+)
+
+
+def test_3dm_flat_linework_is_draped_on_the_terrain(golden: dict) -> None:
+    file = rhino3dm.File3dm.FromByteArray(golden["3dm_bytes"])
+    paths = [layer.FullPath for layer in file.Layers]
+    ground = golden["model"].ground
+    seen = set()
+    for obj in file.Objects:
+        layer = paths[obj.Attributes.LayerIndex]
+        if layer not in DRAPED:
+            continue
+        g = obj.Geometry
+        if isinstance(g, rhino3dm.TextDot):
+            points = [g.Point]
+        else:
+            points = [g.Point(i) for i in range(g.PointCount)]
+        xyz = np.array([(p.X, p.Y, p.Z) for p in points]) / FT  # back to model meters
+        expected = ground.at(xyz[:, :2]) + build.DRAPE_LIFT_M
+        assert xyz[:, 2] == pytest.approx(expected, abs=1e-6), layer
+        seen.add(layer)
+    assert seen == set(DRAPED)
+
+
+def test_a_3dm_without_terrain_keeps_its_linework_at_zero(golden: dict) -> None:
+    flat = dataclasses.replace(golden["model"], mesh=None, ground=None)
+    file = rhino3dm.File3dm.FromByteArray(writers.write_3dm(flat, golden["meta"]))
+    paths = [layer.FullPath for layer in file.Layers]
+    heights = {
+        p.Z
+        for o in file.Objects
+        if paths[o.Attributes.LayerIndex] in DRAPED
+        for p in (
+            [o.Geometry.Point]
+            if isinstance(o.Geometry, rhino3dm.TextDot)
+            else [o.Geometry.Point(i) for i in range(o.Geometry.PointCount)]
+        )
+    }
+    assert heights == {0.0}
+
+
+def test_rail_and_paths_have_their_own_layers(golden: dict) -> None:
+    file = rhino3dm.File3dm.FromByteArray(golden["3dm_bytes"])
+    paths = [layer.FullPath for layer in file.Layers]
+    kinds: dict[str, set] = {}
+    for obj in file.Objects:
+        layer = paths[obj.Attributes.LayerIndex]
+        if layer.endswith("::Centerlines"):
+            a = obj.Attributes
+            line = build.Centerline(
+                "",
+                0,
+                None,
+                a.GetUserString("subtype") or None,
+                a.GetUserString("road_class") or None,
+                None,
+                0,
+            )
+            kinds.setdefault(layer, set()).add(line.kind)
+    assert kinds == {
+        "Roads::Centerlines": {"road"},
+        "Rail::Centerlines": {"rail"},
+        "Paths::Centerlines": {"path"},
+    }
+    dxf = golden["dxf"]["counts"]
+    parts = sum(len(list(writers._lines(c.line))) for c in golden["model"].centerlines)
+    assert dxf["ROAD-CENTERLINE"] + dxf["RAIL-CENTERLINE"] + dxf["PATH-CENTERLINE"] == parts
+
+
+def test_the_license_line_leaves_out_our_own_notes(golden: dict) -> None:
+    assert any("see spec" in s.license for s in golden["meta"].sources)  # the snapshot has one
+    for shown in (
+        golden["meta"].licenses,
+        " ".join(golden["dxf"]["texts"]),
+        " ".join(golden["3dm"]["texts"]),
+    ):
+        assert "see spec" not in shown and "NJOGIS terms" in shown
+
+
+def test_3dm_is_written_in_the_rhino_7_format(golden: dict, tmp_path: Path) -> None:
+    path = tmp_path / "site.3dm"
+    path.write_bytes(golden["3dm_bytes"])
+    assert rhino3dm.File3dm.ReadArchiveVersion(str(path)) == 70  # Rhino 7 and 8 both open it
+
+
+def test_dxf_opens_framed_on_the_drawing(golden: dict) -> None:
+    """Spec §5.5: real extents, not ezdxf's ±1e20 placeholders, and a view fitting them."""
+    doc = ezdxf.read(io.StringIO(golden["dxf_bytes"].decode("utf-8")))
+    lo, hi = doc.header["$EXTMIN"], doc.header["$EXTMAX"]
+    xmin, ymin, xmax, ymax = (v * FT for v in golden["model"].boundary.bounds)
+    assert lo[0] <= xmin and hi[0] >= xmax and hi[1] >= ymax
+    assert lo[1] < ymin  # the credit block under the site is inside the view too
+    assert max(abs(v) for v in (*lo[:2], *hi[:2])) < 5000
+    (view,) = doc.viewports.get("*Active")
+    assert view.dxf.center[0] == pytest.approx((lo[0] + hi[0]) / 2)
+    assert view.dxf.center[1] == pytest.approx((lo[1] + hi[1]) / 2)
+    assert view.dxf.height >= hi[1] - lo[1]
 
 
 def test_3dm_is_anchored_to_the_earth(golden: dict) -> None:

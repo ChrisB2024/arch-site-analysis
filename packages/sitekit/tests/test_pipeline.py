@@ -1,10 +1,12 @@
 """M7 contract tests (spec §8, §4.1, §5.1): what `pipeline.run` and `sitekit run` promise."""
 
 import dataclasses
+import io
 import json
 import shutil
 from pathlib import Path
 
+import ezdxf
 import pytest
 from shapely.geometry import box
 
@@ -182,6 +184,26 @@ def test_verification_catches_wrong_unit_wrong_credits_and_stray_geometry(fmt: s
         with pytest.raises(PipelineError) as info:
             pipeline.verify_export(fmt, file, expected_model, expected_meta)
         assert (info.value.code, info.value.layer) == ("verify_failed", fmt), name
+
+
+@pytest.mark.parametrize("fmt", ["dxf", "3dm"])
+def test_verification_needs_a_credit_shown_when_the_file_opens(
+    fmt: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model, meta = golden_model()
+    if fmt == "3dm":  # the credit line's layer switched off too
+        monkeypatch.setattr(writers, "HIDDEN_3DM", writers.HIDDEN_3DM | {"credit"})
+        data = writers.write_3dm(model, meta)
+    else:  # the credits' layer switched off
+        doc = ezdxf.read(io.StringIO(writers.write_dxf(model, meta).decode("utf-8")))
+        doc.layers.get("META-ATTRIBUTION").off()
+        out = io.StringIO()
+        doc.write(out)
+        data = out.getvalue().encode("utf-8")
+    with pytest.raises(PipelineError) as info:
+        pipeline.verify_export(fmt, data, model, meta)
+    assert (info.value.code, info.value.layer) == ("verify_failed", fmt)
+    assert "no credit is visible" in str(info.value)
 
 
 # --- sitekit run (spec §5.1) --------------------------------------------------------------

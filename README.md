@@ -13,7 +13,7 @@ All of it is built from open data. Spec: [docs/specs/00-v1-spec.md](docs/specs/0
 ```
 apps/web/           Next.js + MapLibre GL 6 + OpenFreeMap      (spec M12)
 services/api/       FastAPI: auth, projects, runs, quota holds  (M8)
-services/worker/    ARQ worker: pipeline, reaper, expiry        (M9, M11)
+services/worker/    worker loop: pipeline, reaper, expiry      (M9, M11)
 packages/sitekit/   shared pipeline + `sitekit` CLI             (M1–M7)
 infra/              Postgres roles, SeaweedFS (S3), env script
 docs/               specs, research, tools
@@ -34,7 +34,7 @@ docs/               specs, research, tools
 make setup        # install from the lockfiles
 make check        # lint, tests, typecheck, dependency audit (same gates as CI)
 make env          # write .env with random local secrets (never committed)
-make up           # PostGIS, Redis, SeaweedFS, migrations, API, worker; waits for healthy
+make up           # PostGIS, SeaweedFS, migrations, API, worker; waits for healthy
 make smoke        # GET /health/ready through the published port
 pnpm dev          # web app on http://localhost:3000
 ```
@@ -44,6 +44,6 @@ pnpm dev          # web app on http://localhost:3000
 ## Security defaults
 
 - Only the API is published, and only on `127.0.0.1:8000`.
-- Postgres, Redis and S3 sit on an internal Docker network with no internet route.
+- Postgres and S3 sit on an internal Docker network with no internet route.
 - Each service has its own database role and S3 key with least privilege (spec §10.3).
 - Migrations run in a one-shot container, as the only role allowed to change the schema.

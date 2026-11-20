@@ -28,14 +28,14 @@ def test_liveness_needs_no_dependencies() -> None:
 
 
 def test_ready_when_all_probes_pass() -> None:
-    with client({"db": ok, "redis": ok, "s3": ok}) as c:
+    with client({"db": ok, "s3": ok}) as c:
         response = c.get("/health/ready")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
 def test_not_ready_names_component_but_never_leaks_error_text() -> None:
-    with client({"db": broken, "redis": ok}) as c:
+    with client({"db": broken, "s3": ok}) as c:
         response = c.get("/health/ready")
     assert response.status_code == 503
     assert response.json() == {"status": "unavailable", "failed": ["db"]}

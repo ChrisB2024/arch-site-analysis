@@ -1,9 +1,5 @@
-import SiteMap from "./site-map";
+import App from "./app";
 
 export default function Home() {
-  return (
-    <main className="app">
-      <SiteMap />
-    </main>
-  );
+  return <App />;
 }

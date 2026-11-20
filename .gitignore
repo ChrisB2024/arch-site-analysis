@@ -30,3 +30,9 @@ next-env.d.ts
 
 # copied from node_modules by apps/web/scripts/vendor-maplibre-worker.mjs
 /apps/web/public/vendor/
+# Written by `vercel link`: the project link, and pulled env files (tokens).
+.vercel
+.env*.local
+
+# Student test material (screenshots can show names): never committed, never uploaded.
+/student-tests/

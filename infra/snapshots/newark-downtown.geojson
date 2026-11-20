@@ -1,0 +1,11 @@
+{
+ "type": "Feature",
+ "properties": {
+  "name": "newark-downtown",
+  "covers": "NJIT, University Heights, Rutgers-Newark, downtown, Penn Station, the western Ironbound, the Central Ward"
+ },
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [[[-74.198, 40.723], [-74.145, 40.723], [-74.145, 40.758], [-74.198, 40.758], [-74.198, 40.723]]]
+ }
+}

@@ -111,6 +111,7 @@ make smoke    # readiness check through the API → {"status":"ok"}
 make ps       # status of every container
 make logs     # follow live logs; Ctrl+C stops following (the stack keeps running)
 make down     # stop the stack; data volumes are kept
+make test-db  # schema tests against the real Postgres (starts and migrates the db)
 ```
 
 The first `make up` builds images and takes a few minutes; later runs take seconds. What's running:
@@ -118,11 +119,10 @@ The first `make up` builds images and takes a few minutes; later runs take secon
 | Container | What it is |
 |---|---|
 | `db` | Postgres 18 + PostGIS |
-| `redis` | job queue |
 | `s3` | SeaweedFS file storage |
 | `migrate` | one-shot: applies database migrations, then exits |
 | `api` | FastAPI on http://127.0.0.1:8000 (only `/health` and `/health/ready` exist so far) |
-| `worker` | ARQ job worker |
+| `worker` | claims queued runs from Postgres and runs the pipeline |
 
 To see readiness report a failure honestly:
 

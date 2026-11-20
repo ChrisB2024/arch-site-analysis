@@ -1,5 +1,5 @@
 # Day-to-day commands. `make check` runs the same gates as CI, minus the Docker stack.
-.PHONY: help env setup lint fmt test golden-update typecheck audit check up down logs ps smoke spec-pdf
+.PHONY: help env setup lint fmt test test-db test-stack golden-update typecheck audit check up down logs ps smoke spec-pdf
 
 help:
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -22,6 +22,19 @@ fmt: ## auto-fix lint and formatting
 
 test: ## Python tests
 	uv run pytest
+
+test-db: ## schema and auth tests against real Postgres (starts the db container and migrates it)
+	docker compose -f compose.yaml -f compose.test.yaml up -d --wait --wait-timeout 300 db
+	# The tests share this database: a running worker would claim the runs they queue.
+	docker compose stop worker
+	docker compose -f compose.yaml -f compose.test.yaml run --rm --build migrate
+	set -a && . ./.env && set +a && \
+	TEST_DB_ADDR=127.0.0.1:55432 uv run pytest services/api/tests services/worker/tests
+
+test-stack: ## integration tests: the compose stack over HTTP, nothing faked (spec §12)
+	docker compose -f compose.yaml -f compose.test.yaml up -d --build --wait --wait-timeout 300 api worker
+	set -a && . ./.env && set +a && \
+	STACK_API=http://127.0.0.1:8000 TEST_DB_ADDR=127.0.0.1:55432 uv run pytest tests/integration
 
 golden-update: ## re-record the golden site's expected output; review the diff
 	GOLDEN_UPDATE=1 uv run pytest packages/sitekit/tests/test_golden.py

@@ -1,0 +1,13 @@
+# Vercel builds only the web app (apps/web). Upload that, plus the root pnpm files its
+# install needs, and nothing else: no Python, no data, no local build output.
+/*
+!/apps
+/apps/*
+!/apps/web
+/apps/web/node_modules
+/apps/web/.next
+/apps/web/public/vendor
+!/package.json
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+!/.npmrc

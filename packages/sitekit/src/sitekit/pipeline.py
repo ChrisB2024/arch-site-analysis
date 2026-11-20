@@ -92,7 +92,8 @@ def verify_export(fmt: str, data: bytes, model: SiteModel, meta: ExportMeta) -> 
     1. The file can be re-opened at all.
     2. The unit in the file is `meta.unit`.
     3. The file's metadata equals `meta.strings()`: CRS, origin, snapshot, credits.
-    4. The credits are visible in the drawing, not just in metadata.
+    4. The credits are in the drawing, not just in metadata, and some credit is visible when
+       the file opens: the DXF's full credit, or the 3DM's credit line.
     5. Geometry is inside the boundary, within VERIFY_TOLERANCE_M.
 
     Why check a file we just wrote ourselves: the writers hand geometry to two libraries
@@ -114,10 +115,17 @@ def verify_export(fmt: str, data: bytes, model: SiteModel, meta: ExportMeta) -> 
     if info["meta"] != meta.strings():
         raise failed("metadata doesn't match the run")
 
-    # The visible credit is wrapped over several lines, so compare with whitespace removed.
-    visible = "".join("".join(info["texts"]).split())
-    if "".join(meta.attribution.split()) not in visible:
-        raise failed("attribution is not visible in the drawing")
+    # The full credit is in the drawing, and a credit is on a layer that is switched on:
+    # a DXF shows the full credit, a 3DM its one credit line (spec §5.5). Text is wrapped
+    # over several lines, so compare with whitespace removed.
+    def squash(*texts: str) -> str:
+        return "".join("".join(texts).split())
+
+    if squash(meta.attribution) not in squash(*info["texts"]):
+        raise failed("attribution is missing from the drawing")
+    must_show = meta.credit if fmt == "3dm" else meta.attribution
+    if squash(must_show) not in squash(*info["shown_texts"]):
+        raise failed("no credit is visible when the file opens")
 
     # DXF bbox is (xmin, ymin, xmax, ymax); 3DM adds z: (xmin, ymin, zmin, xmax, ymax, zmax).
     box = info["bbox"]

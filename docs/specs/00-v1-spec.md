@@ -1,7 +1,7 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22).
-Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
 
@@ -66,7 +66,9 @@ What one run gives the student:
 | Files in MinIO | **SeaweedFS** (S3-compatible, Apache-2.0) | MinIO stopped publishing community images; storage code speaks plain S3, so the store can change again by config |
 | MapLibre GL v5 | **MapLibre GL 6** | every v5 release has a critical XSS sanitizer bypass (GHSA-jrc7-96c5-q579), fixed only in 6.4.1+ |
 | (Postgres version unstated) | Postgres 18 + PostGIS 3.6 (`imresamu/postgis`) | current stable; the official `postgis/postgis` images are amd64-only, this multi-arch build runs the same image on Apple Silicon and CI |
-| Redis client | `redis-py` 5.x | ARQ 0.28 requires `redis<6`; the Redis 8 server is unaffected |
+| (hosting unstated) | **Railway** for the API, worker, Postgres + PostGIS and file storage; **Vercel** for the web app (Chris, 2026-11-12, §16-14) | stop running everything on the laptop; each half on a host built for it |
+| Files in SeaweedFS (row above) | hosted: a **Railway Bucket** (private, S3-compatible); SeaweedFS stays for the local stack | nothing to run or back up; storage code still speaks plain S3. Cost: one read-write key for API and worker (§10.3) |
+| Job queue | ARQ + Redis (brief, Phase 0) → **the `runs` table** (Phase 2, Chris 2026-11-11) | the job and the run are one row: submitting *is* enqueueing, so a run can't exist without its job or the reverse; Redis and ARQ (maintenance mode) are removed |
 
 ---
 
@@ -98,30 +100,35 @@ Rules the code must never break. Each has at least one test in §12.
 
 ### Product
 
-- **P1 Attribution.** Every export credits every source used, visibly (on the drawing or sheet) and in file metadata.
+- **P1 Attribution.** Every export credits every source used, visibly (on the drawing or sheet) and in file metadata. A 3DM shows one short credit line; its full credits are on Meta layers that are switched off when the file opens (§5.5, §16-43).
 - **P2 Honest about limits.**
   - A missing layer is listed on the run and printed on the export, with its reason.
   - Estimated values are marked as estimated (e.g. estimated heights on their own layer).
   - Field-only informants are empty layers, never filled with guesses.
 - **P3 Failures are free.** A failed run never costs a credit. Holds are released on failure; `succeeded` and `partial` runs are charged.
-- **P4 Conditions only.** The tool draws site conditions. It never chooses which informants matter and never draws a design response.
+- **P4 Conditions only; the student decides.** (Rewritten 2026-11-11 for Phase 4. It used to say the tool never chooses which informants matter.)
+  - The tool draws site conditions and never draws a design response.
+  - The tool may propose which influences matter (defaults from the site's data, §17.3), always marked as a draft. The student sets the final weights.
+  - The tool never records an observation or a judgment the student didn't make (§17.5).
 - **P5 Visible state.** The student always knows a run's state: progress while running, a plain-language reason on failure.
 - **P6 CAD-clean.** Exports open cleanly in Rhino 8 and AutoCAD with named layers, stated units and a local origin.
 
 ### Security
 
-- **S1 Auth.** Every route except `/health` and `/health/ready` requires authentication. Authorization is enforced in the API, never in the UI.
+- **S1 Auth.** Every route except `/health`, `/health/ready` and the sign-up / log-in / verify / reset routes requires a verified, logged-in user. Authorization is enforced in the API, never in the UI.
 - **S2 Isolation.** The user id comes only from the session, and every query is scoped to it. A resource the user doesn't own returns **404**.
 - **S3 Validation.** All input is validated at the API boundary: polygons (§5.2), names, enums, sizes. A validation failure returns 422 with a code, never a 500.
 - **S4 No user-controlled paths.** Storage keys are built only from server-generated ids. User input never reaches a file path, URL or shell.
-- **S5 Download links** are signed, expire after 15 minutes, and are issued only for the owner's `succeeded` / `partial` runs.
-- **S6 Rate limits** per user and per IP on run submission and auth routes.
+- **S5 Downloads** are streamed through the API to the logged-in owner only, and only for `succeeded` / `partial` runs. The file store is never reachable from a browser, so there is no link to leak or expire (resolved 2026-11-11, §16-20).
+- **S6 Rate limits** per user and per IP on run submission and auth routes, and per session on the lot routes (numbers: §16-39). Over a limit: 429 `rate_limited` with `Retry-After`. Counters live in the API process (default, §16-24).
+- **S11 No shared caching.** The web app is served through a CDN that honours the origin's cache headers. Every API response carries `Cache-Control: no-store` unless the route sets its own, so one student's data can never be cached and served to another.
+- **S12 One way in.** Hosted, the API has a public address, but answers only requests forwarded by the web app's proxy, which adds a shared secret (`X-Archimap-Proxy`). Anything else is 403 `direct_access`, except `/health` and `/health/ready` for the host's checks. Only behind that secret does the API trust the client address the proxy forwards, for S6.
 - **S7 Secrets** come from the environment and are never logged. Each service gets least-privilege credentials (§10.3).
 - **S8 Untrusted text.**
   - Remote data and our own exports are untrusted text: names are escaped before entering SVG/DXF/PDF.
   - Fetch URLs come only from the pinned manifest.
 - **S9 Dependencies** are pinned with lockfiles and audited in CI.
-- **S10 No personal data from tax records.** Parcel snapshots request only an allowlist of fields. Owner names, owner mailing addresses and deed references are never requested or written, and are filtered again even if a server returns them.
+- **S10 No personal data from tax records.** Of a tax record, the API sends a student only the lot's street address, municipality, block and lot (§5.6): never values, sale prices or the facility type, which can describe the owner. Parcel snapshots request only an allowlist of fields. Owner names, owner mailing addresses and deed references are never requested or written, and are filtered again even if a server returns them.
 
 ---
 
@@ -133,13 +140,13 @@ States: `queued`, `running`, `succeeded`, `partial`, `failed`, `expired`.
 
 | From | Event | To | Effect |
 |---|---|---|---|
-| — | submit; polygon valid, quota OK | `queued` | run row + hold, same transaction; then enqueue `{run_id}` |
+| — | submit; polygon valid, quota OK | `queued` | run row + hold in one transaction. The row is the job: nothing else to enqueue |
 | — | submit; invalid / over quota / rate-limited | — | 422 / 403 / 429; **no row**; security event logged |
-| `queued` | worker claims | `running` | `attempt += 1`, `started_at`, `heartbeat_at` |
+| `queued` | worker claims (oldest first, `FOR UPDATE SKIP LOCKED`) | `running` | `attempt += 1`, `started_at`, `heartbeat_at` |
 | `running` | all requested layers built, files stored | `succeeded` | artifact rows + status in one transaction; charged |
 | `running` | required layers built, ≥ 1 optional layer missing | `partial` | `missing[]` set; charged |
 | `running` | required layer fails, hard timeout, or unhandled error | `failed` | `error_code` set; hold released |
-| `running` | worker lost, `attempt < 3` | `queued` | re-enqueued by the reaper |
+| `running` | worker lost, `attempt < 3` | `queued` | set by the reaper; any worker may claim it again |
 | `running` | worker lost, `attempt = 3` | `failed` | `error_code = worker_lost`; hold released |
 | `failed` | student retries | *(new run)* | new row with `retry_of`; normal submit rules |
 | `succeeded` / `partial` | 30 days after `finished_at` | `expired` | files deleted first, then status set; row kept |
@@ -150,7 +157,10 @@ Rules:
 - **Final states:** `succeeded`, `partial`, `failed`, `expired`. The only exit is `succeeded` / `partial` → `expired`.
 - **Counted against the monthly quota:** `queued`, `running`, `succeeded`, `partial`, `expired`. An expired run was already charged.
 - **Worker lost:** `heartbeat_at` older than 30 s while `running`. The reaper checks every minute.
-- **Orphan queued:** `queued` for > 60 s with no job (enqueue failed after commit). The reaper re-enqueues it.
+- **Where the reaper and expiry run:** in every worker, once a minute between runs (`worker/sweep.py`), so there is no extra service. Several workers sweeping at once is safe: rows are taken `FOR UPDATE SKIP LOCKED`, and every move is a guarded update. A worker busy with a run sweeps when it finishes, at most 300 s later. A sweep that fails is logged and tried again; it never stops the worker doing runs. Expiry deletes the files, then sets `expired` and deletes the artifact rows in one transaction. A file that can't be deleted leaves the run as it was until the next sweep.
+- **The queue is the `runs` table.** A worker polls for `queued` rows and claims one with `SELECT … FOR UPDATE SKIP LOCKED`, so two workers never take the same run and a `queued` run can never be without a job.
+- **One function decides every move:** `sitekit.runstate.transition(run, event)`, pure, shared by the API, the worker and the reaper. Events: `claim`, `complete`, `fail`, `lose`, `expire`. `complete` takes `missing[]` and chooses `succeeded` or `partial` itself. Creating a run and retrying one are inserts, not transitions.
+- **An expired run keeps its `missing[]`** (default, §16-23), so the row still says what was delivered.
 
 ### 4.2 Impossible by design
 
@@ -162,7 +172,7 @@ Rules:
 | A student reading another student's project, run or file | user id from session only; scoped queries; 404; files only via signed links |
 | Storage path containing user input | key = `runs/{run_id}/{artifact_id}.{kind}`, enforced by a DB check |
 | `succeeded` with files missing from storage | upload first; artifact rows + status commit together afterwards |
-| `partial` with nothing missing, or `succeeded` with something missing | DB check: `(status = 'partial') = (missing non-empty)` |
+| `partial` with nothing missing, or `succeeded` with something missing | `transition` picks the status from `missing[]`; DB check: `partial` → non-empty, every other state except `expired` → empty |
 | A run leaving a final state | one transition function with an allowed-moves table; every update is `UPDATE … WHERE status = :expected` |
 | Two workers committing the same run | the claim bumps `attempt`; commits require `WHERE attempt = :mine` |
 | Export without CRS, origin offset or unit | writers require them; golden tests check them |
@@ -205,8 +215,8 @@ sitekit run --boundary area.geojson [--site lot.geojson] \
 - ≤ 500 vertices. Coordinates rounded to 7 decimals (~1 cm) before anything else.
 - Closed, no self-intersection, no repeated consecutive points. **Reject, never auto-repair**, so the shape never changes silently.
 - 500 m² ≤ geodesic area ≤ plan max.
-- Entirely inside the coverage region.
-- `site` (optional): same rules, and inside `boundary` (default, §16-3).
+- Entirely inside the **data area**: the coverage region, less anything the snapshot can't serve. A run reads the boundary plus a 50 m margin (§8 step 3), so the data area is the snapshot's extent shrunk by that margin, intersected with the coverage region. With the full Essex + Hudson snapshot this would be the two counties; with the golden snapshot it is the blocks around Washington Park; hosted v1 runs on `newark-downtown` (§7), about 4.5 × 3.9 km around NJIT and downtown. The API publishes it (`GET /coverage`) so the map can show it before anyone draws.
+- `site` (optional): same rules except the area limits, and inside `boundary`. It is the student's own lot, and they pick it from the tax lots instead of drawing it (§5.6). A boundary drawn by hand has no site.
 
 Error codes:
 
@@ -218,7 +228,7 @@ Error codes:
 | `repeated_vertex` | two consecutive identical vertices after rounding |
 | `self_intersection` | the ring crosses or touches itself |
 | `too_small`, `too_large` | geodesic area outside the limits |
-| `out_of_coverage` | not entirely inside the coverage region |
+| `out_of_coverage` | not entirely inside the data area |
 | `site_outside_boundary` | the site lot is not inside the boundary |
 
 Every error names the field that failed (`boundary` or `site`).
@@ -227,7 +237,9 @@ Every error names the field that failed (`boundary` or `site`).
 
 - JSON, cookie session.
 - Error body: `{code, message}`.
-- Request bodies capped at 64 KB.
+- Request bodies capped at 64 KB: over that, 413 `body_too_large`, before any route reads the body.
+- Unknown fields in a request body are refused (422), not ignored.
+- A malformed id in a path is a 404, the same as an id that doesn't exist.
 
 | Route | Body | Success | Errors |
 |---|---|---|---|
@@ -236,13 +248,25 @@ Every error names the field that failed (`boundary` or `site`).
 | `GET /projects/{id}` | — | 200 Project | 404 |
 | `DELETE /projects/{id}` | — | 204 | 404 |
 | `POST /projects/{id}/runs` | `{layers[], formats[], style, unit}` + header `Idempotency-Key` | 202 `{run_id}` | 403 `quota_exceeded` / `area_exceeds_plan`, 404, 409 `idempotency_conflict`, 422, 429 |
+| `GET /projects/{id}/runs` | — | 200 `[Run]`, newest first, at most 20 | 404 |
 | `GET /runs/{id}` | — | 200 Run | 404 |
+| `GET /runs/{id}/files/{kind}` | — | 200, the file as an attachment | 404 |
 | `POST /runs/{id}/retry` | header `Idempotency-Key` | 202 `{run_id}` | 403, 404, 409 `not_failed`, 429 |
 | `GET /usage` | — | 200 `{runs_left, runs_limit, period_end, max_area_km2}` | — |
 | `GET /sources?bbox=` | — | 200 `[{id, version, name, license, attribution, coverage: full\|partial\|none}]` | 422 |
+| `GET /coverage` | — | 200 `{data_area: GeoJSON Polygon or MultiPolygon, snapshot}` | — |
+| `GET /lots?bbox=w,s,e,n` | — | 200 `{lots: [Lot], truncated}` | 422 |
+| `GET /lots/search?q=` | — | 200 `{lots: [Lot]}`, at most 8, best first | 422 |
+| `POST /lots/outline` | `{lot_ids: 1–100 ids, context_m: 25–500}` | 200 `{site, boundary, site_area_m2, boundary_area_m2}` | 422 `unknown_lot` / `lots_not_adjacent` / `too_large` / `lot_unusable` |
 | `GET /health` | — | 200 *(no auth)* | — |
 
-Auth routes (sign up, verify email, log in, log out, reset password) come from the auth library (§16-4).
+Auth routes come from the auth library (§16-4), under `/auth`: `register`, `request-verify-token`, `verify`, `login`, `logout`, `forgot-password`, `reset-password`, plus `GET /auth/me`.
+
+- **Session:** a random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, valid 14 days. The database stores only its SHA-256. Logging out deletes it; a password reset deletes all of that user's sessions.
+- **Passwords:** 10–128 characters, not containing the email's name part; stored as argon2id.
+- **Links:** verification links last 24 h, reset links 1 h.
+- **Writes** must carry `Origin` equal to the web app's origin, or get 403 `bad_origin`.
+- **Known gap:** sign-up answers `register_user_already_exists`, which reveals that an email has an account. Log-in and forgot-password do not. Rate limits (S6) bound it.
 
 Payload shapes:
 
@@ -254,14 +278,16 @@ Payload shapes:
 
 // Run
 { "id": "uuid", "status": "partial", "progress": 100,
+  "created_at": "2026-11-12T15:00:00Z", "formats": ["3dm", "dxf"], "unit": "ft",
   "missing": [{ "layer": "zoning_uses", "reason": "no_coverage" }],
   "error_code": null,
-  "artifacts": [{ "kind": "dxf", "url": "<signed, 15 min>", "bytes": 482113, "sha256": "…" }],
+  "artifacts": [{ "kind": "dxf", "url": "/runs/<id>/files/dxf", "bytes": 482113, "sha256": "…" }],
   "sources": [{ "id": "overture-buildings", "version": "2026-10-15.0",
                 "license": "ODbL-1.0", "attribution": "© OpenStreetMap contributors, Overture Maps Foundation" }] }
 ```
 
-- `artifacts` is empty unless the run is `succeeded` / `partial`. URLs are re-signed on every GET.
+- `artifacts` is empty unless the run is `succeeded` / `partial`. Each `url` is a path on this API.
+- A download is sent as `Content-Disposition: attachment` with **no file name**. The web app names the file from the project name (the link's `download` attribute), in the student's own browser, so no user input ever reaches a header the server writes (S4).
 - Option values:
 
 | Option | Allowed values |
@@ -271,26 +297,34 @@ Payload shapes:
 | `style` | one of 3 preset ids (names §16-12) |
 | `unit` | `m`, `ft` |
 
-- **Idempotency.** Same key + same body → the same `run_id`. Same key + different body → 409. Keys are kept 24 h.
+- **Until Phase 3 ships diagrams**, a run can only ask for the site base: `layers` may only name `site_base`, `formats` only `dxf` and `3dm`, and `style` is not accepted. Anything else is 422.
+- **Idempotency.** Same key + same body → the same `run_id`. Same key + different body → 409.
+  - `Idempotency-Key` is required on both run-creating routes: 1–128 visible ASCII characters. Missing or malformed → 422.
+  - "Same body" means the same choices: order and repeats in `layers` / `formats` don't matter.
+  - A retry's key is checked against the run it retries, so the first submit's key can't be replayed as its retry (409).
+  - Keys are kept as long as the run row (§16-34).
+- **A run whose project was deleted** reads as 404, like the project.
 
-### 5.4 Job payload
+### 5.4 The job
 
-`{run_id}` and nothing else. The worker loads everything from Postgres, and nothing in Redis is trusted as data.
+There is no job message. A worker claims a `queued` row from `runs` (§4.1) and reads everything it needs from Postgres. Workers poll once a second when idle.
 
 ### 5.5 What every exported file contains
 
 - **Unit** in the header: DXF `$INSUNITS` (2 = ft, 6 = m); 3DM `ModelUnitSystem`.
+- **Opening.** A DXF states its extents (`$EXTMIN` / `$EXTMAX`) and opens framed on them (its `*Active` viewport), so a viewer that trusts the header doesn't open on an empty view. Text counts by its anchor and height, not its measured width, which would need font files. A 3DM is written in the Rhino 7 file format, which Rhino 7 and 8 both open.
 - **Metadata:**
   - CRS (`EPSG:32618`)
   - origin offset (UTM easting/northing in m; lon/lat)
   - unit
   - snapshot version, run id
-  - attribution text, data-license line (§16-15)
+  - attribution text, data-license line (§16-15). A source's license text is shown to students (in files and on the run page) without our own internal notes, such as the "(see spec §16)" in the `newark-downtown` manifest's NJOGIS entry; the snapshot and the `sources` table keep it as recorded.
   - Storage: DXF header custom properties; 3DM document strings + EarthAnchorPoint (verify rhino3dm support); SVG `<metadata>`; PDF document info.
 - **Visible:**
-  - DXF / 3DM: attribution and origin text on `META-*` layers, placed just outside the boundary's bounding box.
+  - DXF: attribution, licenses and origin text on `META-*` layers, just below the boundary's bounding box.
+  - 3DM: one short credit line on `Meta::Credit`, centered below the boundary: the copyright holders of the ODbL data, and where the rest is. The full attribution, licenses and origin text are on `Meta::Attribution` and `Meta::Origin`, which are switched off when the file opens. Why: rhino3dm can only write text as text dots, which Rhino draws at a fixed size on screen and in front of the model, so seven lines of them buried the site in the first student test (§16-43).
   - SVG / PNG / PDF: a sheet footer.
-- **Geometry by format.** DXF is a 2D drawing: linework at z = 0, contours at their true elevation. 3DM adds building solids standing on the terrain and the terrain mesh; its flat linework (boundary, roads, parcels) is also at z = 0. Each 3DM building carries `id`, `height_m`, `height_source` and `base_elevation_m` as user text. Metadata keys are prefixed `archimap_` (CRS, origin easting/northing/lon/lat, unit, snapshot, run id, attribution, licenses).
+- **Geometry by format.** DXF is a 2D drawing: linework at z = 0, contours at their true elevation. 3DM adds building solids standing on the terrain and the terrain mesh. Its flat linework (boundary, lot, road edges, centerlines, rail, paths, lot lines and lot labels) is draped on the terrain mesh, 10 cm above it so a shaded view shows it; bridges and tunnels are draped too (§16-45). 3DM lot labels are switched off when the file opens; each lot line also carries its block-lot as its object name. Each 3DM building carries `id`, `height_m`, `height_source` and `base_elevation_m` as user text. Metadata keys are prefixed `archimap_` (CRS, origin easting/northing/lon/lat, unit, snapshot, run id, attribution, licenses).
 - **Layers** (draft; names are Chris's call):
 
 | DXF layer | 3DM path | Content |
@@ -301,14 +335,44 @@ Payload shapes:
 | — | `Buildings::Massing` | extrusions, measured height |
 | — | `Buildings::Massing (estimated)` | extrusions, estimated height |
 | `ROAD-EDGE` | `Roads::Edges` | buffered road outlines |
-| `ROAD-CENTERLINE` | `Roads::Centerlines` | centerlines |
-| `PARCEL` / `PARCEL-LABEL` | `Parcels::Lines` / `Parcels::Labels` | lot lines, block/lot labels |
+| `ROAD-CENTERLINE` | `Roads::Centerlines` | road centerlines: every segment that isn't rail or a path |
+| `RAIL-CENTERLINE` | `Rail::Centerlines` | rail track (Overture subtype `rail`): heavy rail, light rail, subway |
+| `PATH-CENTERLINE` | `Paths::Centerlines` | footways (sidewalks, crossings), steps, paths, pedestrian streets, cycleways, bridleways |
+| `PARCEL` / `PARCEL-LABEL` | `Parcels::Lines` / `Parcels::Labels` | lot lines, one block/lot label per tax lot (3DM: switched off when the file opens) |
 | `TOPO-MAJOR` / `TOPO-MINOR` | `Terrain::Contours::Major` / `::Minor` | contours at true elevation |
 | — | `Terrain::Mesh` | terrain mesh |
-| `META-ATTRIBUTION`, `META-ORIGIN` | `Meta::Attribution`, `Meta::Origin` | credits; origin marker + offset text |
+| `META-ATTRIBUTION`, `META-ORIGIN` | `Meta::Attribution`, `Meta::Origin` | credits and licenses; origin marker + offset text (3DM: switched off when the file opens) |
+| — | `Meta::Credit` | the 3DM's one visible credit line |
 | `FIELD-ACTIVITY`, `-ATTITUDES`, `-SENSORY`, `-UTILITIES` | `Field::Activity`, … | empty field-only layers (§16-18) |
 
 Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. The student can then redraw over each group separately.
+
+---
+
+### 5.6 Lots: picking the site instead of drawing it
+
+Drawing an outline is the hard way to say where a site is. A student can instead **type its address or click it on the map**: the lot becomes the project's `site`, and the tool proposes the `boundary` around it.
+
+```json
+// Lot
+{ "id": "0714_31_7", "address": "447 Mayor Gibson", "also": "Broad Street",
+  "place": "Newark City", "block": "31", "lot": "7", "area_m2": 178.2,
+  "outline": { "type": "Polygon", "coordinates": [...] } }
+```
+
+- **A lot** is one tax parcel of the snapshot, identified by its `PAMS_PIN` and reduced to the outer ring of its largest part. Only lots lying wholly inside the data area (§5.2), less a 10 m inset, are offered: so anything a student can pick, they can save and run.
+- **What is sent** (S10): address, municipality, block, lot, area and outline. `address` is null for parcels with no tax record; they can still be clicked.
+- **`also`** is the street's name on the map when the tax record spells it differently. Newark's tax records call Broad Street "MAYOR GIBSON"; a student types what the map says. The names are learned from the snapshot, not hand-listed: when no road beside a tax street's lots carries that street's name, and one road name runs beside at least 60% of them (at least 3 lots), that road name is the street's other name (§16-37).
+- **`GET /lots?bbox=`** returns the lots meeting the box, for the map to draw. Over 3,000, it returns none and `truncated: true`: the map asks the student to zoom in.
+- **`GET /lots/search?q=`** matches a street address, however it is typed: `Street` or `St`, a number inside a range (`44` finds `42-50 PARK PL`, on the same side of the street), town, state and zip ignored. A number that matches nothing returns the nearest numbers on that street.
+- **`POST /lots/outline`** turns picked lots into the two polygons a project needs:
+  - `site`: the lots merged into one outline. Lots that don't touch are refused (`lots_not_adjacent`).
+  - `boundary`: the site's bounding rectangle, square to the export's grid, grown by `context_m` on every side and clipped to the data area.
+  - Both are passed through the same validation as drawn polygons (§5.2) **before** they are returned, with the caller's plan limits. A proposal the API would then refuse can't be produced: over the plan's area it is `too_large`, and anything else that fails is `lot_unusable`.
+  - Same lots and context, same polygons (T1).
+- The route proposes; `POST /projects` still decides. The student may drag the proposed boundary's corners before saving, and what they save is validated again like any other input.
+- **Where it runs:** the lots are held in the API's memory, read from the snapshot at start-up (§16-35).
+- **In the web app** the student picks how much to include around the lot: 250, 500 or 1,000 ft (§16-36).
 
 ---
 
@@ -319,17 +383,20 @@ Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`,
 ```
 plans        id pk, name unique, runs_per_month int > 0, max_area_m2 int > 0
 
-users        id uuid pk, email citext unique, email_verified_at, plan_id → plans,
-             created_at, deleted_at
-             -- password / session columns owned by the auth library
+users        id uuid pk, email citext unique, plan_id → plans, created_at, deleted_at,
+             hashed_password, is_active, is_verified,
+             is_superuser check (not is_superuser)   -- the library needs the column; v1 has no admin
+
+sessions     token_hash char(64) pk, user_id → users on delete cascade, created_at, expires_at
 
 projects     id uuid pk, user_id → users, name varchar(120), area_m2 numeric,
              boundary geometry(Polygon,4326) not null, site geometry(Polygon,4326) null,
              created_at, deleted_at,
              unique (id, user_id),
              check ST_IsValid(boundary), check ST_NPoints(boundary) <= 501,
+             check ST_NumInteriorRings(boundary) = 0,              -- no holes (§5.2)
              check ST_Area(boundary::geography) <= 9e6,            -- global ceiling
-             check site is null or ST_Within(site, boundary)
+             check site is null or (ST_IsValid(site) and ST_Within(site, boundary))
 
 runs         id uuid pk, project_id, user_id, status run_status, options jsonb,
              options_hash char(64), snapshot text, attempt int default 0,
@@ -339,14 +406,18 @@ runs         id uuid pk, project_id, user_id, status run_status, options jsonb,
              -- a run's owner is always its project's owner:
              fk (project_id, user_id) → projects (id, user_id),
              unique (user_id, idempotency_key),
-             check ((status = 'partial') = (jsonb_array_length(missing) > 0)),
+             -- expired is exempt: it keeps the missing[] of the run it was (§16-23)
+             check (status = 'expired'
+                    or (status = 'partial') = (jsonb_array_length(missing) > 0)),
              check ((status = 'failed')  = (error_code is not null)),
              check (status not in ('succeeded','partial','failed','expired')
                     or finished_at is not null),
+             check (attempt between 0 and max_attempts),
              index (user_id, created_at)
 
 artifacts    id uuid pk, run_id → runs, kind artifact_kind, storage_key text unique,
              bytes bigint, sha256 char(64), created_at,
+             unique (run_id, kind),
              check (storage_key = 'runs/' || run_id || '/' || id || '.' || kind)
 
 sources      (id text, version text) pk, name, license, attribution, url,
@@ -372,7 +443,7 @@ SELECT count(*) FROM runs
 INSERT INTO runs (..., status = 'queued');
 INSERT INTO usage_events (kind = 'run_held', ...);
 COMMIT;
--- after commit: enqueue {run_id}. If that fails, the reaper re-enqueues (§4.1).
+-- the committed row is the job (§4.1): there is no separate enqueue step that could fail.
 ```
 
 Period = calendar month in America/New_York (default, §16-6).
@@ -399,9 +470,12 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 **Snapshot.**
 - `sitekit snapshot build` downloads every source once for the region, clips, and writes GeoParquet (vectors) + COG (rasters) + `manifest.json` (id, version, license, attribution, sha256 per file).
 - Runs read only the snapshot. A new snapshot is a new version, and old runs keep theirs.
+- **Hosted v1 runs on `newark-downtown@2026.11`:** NJIT, University Heights, Rutgers-Newark, downtown, Penn Station, the western Ironbound and the Central Ward, about 4.5 × 3.9 km (region: `infra/snapshots/newark-downtown.geojson`, plus the 100 m margin). 18,887 buildings, 21,124 parcels, 7,310 road segments; 49 MB, 45 MB of it terrain; built in 90 s. The full Essex + Hudson snapshot waits until students need sites outside it.
+- **Where a snapshot lives.** Snapshots are never committed; the golden one is test data. Hosted, a snapshot is published to the bucket under `snapshots/{name}-{version}/`, manifest last (`infra/snapshots/publish.py`), and the API and worker fetch it into `SNAPSHOT_DIR` at start-up. Two settings pin it: `SNAPSHOT_KEY` names it and `SNAPSHOT_SHA256` is its manifest's hash, which covers every file's hash, so a file changed in the bucket stops a service from starting instead of reaching a drawing. Locally, the stack mounts a snapshot directory read-only. Moving the hosted app to a new snapshot is a publish, two variables and a restart, not a rebuild (§16-42).
 - Overture attribution is composed from the upstream datasets actually present (e.g. OpenStreetMap, Microsoft ML Buildings, TomTom).
 - The worker has no internet access, so its image must ship DuckDB's extensions pre-installed.
 - Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories). M3 reads the leading number before `S` (`2.5SF` → 2.5, `3SF1UG` → 3); anything else, or 0, is unknown.
+- **Condominium units are rows of their lot.** Each unit has the lot's `PAMS_PIN` plus a qualifier (`PCLQCODE`, e.g. `C0200`) and its own small outline inside the lot. M3 merges the rows of one tax lot (`PCL_MUN`, block, lot) into one parcel: outlines unioned, each field taken from the lot's own row (no qualifier) first, then from the units in `PAMS_PIN` order; dwellings summed. In `newark-downtown` that is 411 rows in 17 lots; three of those lots drew 145 of the 304 lot labels in the first student test. The lot picker (M13) still lists units separately (§16-44).
 - The DEM's NAD83 / UTM 18N grid is used as WGS 84 / UTM 18N, unshifted. PROJ's default NAD83 → WGS 84 transformation (EPSG:1188) is a null shift too; the ~1 m datum difference is below the building and road data's accuracy, and it avoids resampling the DEM.
 
 **Fallback chains** (road widths and the 3.2 m floor height are still drafts for Chris to set):
@@ -429,7 +503,7 @@ Pure function of (boundary, site, options, snapshot). Used identically by the CL
 | 5 | build terrain mesh, contours, road edges, massing on terrain | 70% |
 | 6 | diagrams (Phase 3) | 85% |
 | 7 | write files with metadata + attribution | 95% |
-| 8 | verify: re-open each file; check units, origin, attribution, geometry inside boundary | 100% |
+| 8 | verify: re-open each file; check units, origin, attribution (the full credit in the file; on a layer that is switched on, the DXF's full credit or the 3DM's credit line), geometry inside boundary | 100% |
 
 - **Step 4 clipping.** Buildings and parcels are clipped to the boundary. Road centerlines and terrain cover the read area (boundary + 50 m): a street drawn along the boundary still has a curb inside it, and contours need terrain past the line. M4 clips what it builds from them with M3's clip functions, so T3 has one implementation.
 - **Returns** `ExportBundle {files, sources_used, missing[], stats}`.
@@ -445,7 +519,7 @@ Repo layout:
 ```
 apps/web/            Next.js, MapLibre GL 6, terra-draw, OpenFreeMap
 services/api/        FastAPI, Pydantic, async SQLAlchemy, Alembic
-services/worker/     ARQ worker + reaper + cron
+services/worker/     worker loop (claims runs from Postgres) + reaper + cron
 packages/sitekit/    shared Python: geometry, sources, layers, build, diagrams, writers, pipeline, CLI
 infra/               docker compose, SeaweedFS (S3) / Postgres init
 docs/specs/, docs/research/
@@ -462,10 +536,11 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
 | **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
 | **M7 `sitekit.pipeline`** | `Site`, options, snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
-| **M8 `services/api`** | HTTP | JSON; jobs | S1–S6; quota hold; idempotency keys | the main attack surface |
-| **M9 `services/worker`** | `{run_id}` | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
+| **M8 `services/api`** | HTTP; the snapshot (`SNAPSHOT_DIR`: mounted locally, fetched from the bucket hosted, §7), for the data area and the lots | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
+| **M9 `services/worker`** | a claimed `runs` row; the snapshot, as M8 | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
 | **M10 storage** (api + worker) | ids, bytes | keys, signed URLs | keys from ids only | scoped credentials |
-| **M11 reaper / cron** | clock | state repairs, expiry | lost → `queued`/`failed`; orphans re-enqueued; daily expiry | — |
+| **M11 reaper / cron** | clock | state repairs, expiry | lost → `queued`/`failed`; daily expiry | — |
+| **M13 `sitekit.lots`** | snapshot, data area | lots by map view or address; a `site` + `boundary` proposal | T1; S10 (four fields only); every proposal passes M1 before it leaves | search text is untrusted: plain token comparison, never a pattern built from it |
 | **M12 `apps/web`** | student | API calls | never a security boundary; shows missing layers and estimated heights plainly | CSP; no raw HTML from data |
 
 ### Failure modes (answered before building)
@@ -476,8 +551,8 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | M2/M3 | snapshot sha mismatch → worker refuses to start | snapshot missing → health check fails | local reads; per-layer timing logged | tampered snapshot caught by manifest hashes | rare `data_unavailable` failure |
 | M4 | degenerate geometry dropped and counted | — | bounded by 1 km² | — | estimated-height layer, counts in manifest |
 | M6 | missing sources → raises → run fails | library bug → run fails | — | hostile names escaped | failure with reason; no credit spent |
-| M8 | 422 | DB down → 503; Redis down → run stays queued, reaper enqueues | 5 s request timeout | stolen session: one account's blast radius; rate limits | clear error, never a stack trace |
-| M9 | unknown run_id → logged, dropped | SeaweedFS down → 3 upload retries → `failed`, hold released | 300 s hard limit | role limits it to `runs`, `artifacts`, `runs/*` files | progress, then final status |
+| M8 | 422 | DB down → 503 | 5 s request timeout | stolen session: one account's blast radius; rate limits | clear error, never a stack trace |
+| M9 | can't: it only works on rows it claimed | SeaweedFS down → 3 upload retries → `failed`, hold released | 300 s hard limit | role limits it to `runs`, `artifacts`, `runs/*` files | progress, then final status |
 | M11 | — | — | — | — | "Files expired — regenerate" |
 | M12 | client checks are convenience only | tiles down → "map unavailable" message | polling backs off | CSP; React escaping | — |
 
@@ -489,11 +564,12 @@ Each module is a black box: callers depend only on its inputs and outputs.
 
 | # | Crossing | Trust | Controls |
 |---|---|---|---|
-| B1 | browser → API | untrusted | session auth; CSRF (SameSite=Lax cookie + Origin check on writes); Pydantic + geometry validation; 64 KB cap; rate limits |
+| B1 | browser → API | untrusted | session auth; CSRF (SameSite=Lax cookie + Origin check on writes); Pydantic + geometry validation; 64 KB cap; rate limits; hosted, only through the web app's proxy (S12) |
+| B1a | web app proxy (Vercel) → API (Railway) | trusted once the secret matches | shared secret header (S12); TLS both ways; `Cache-Control: no-store` (S11) |
 | B2 | API / worker → Postgres | trusted | least-privilege roles; parameterized queries only; constraints as the last line |
-| B3 | API → Redis → worker | internal | payload is `run_id` only; worker re-reads the DB |
+| B3 | API → `runs` table → worker | trusted | the row was validated by the API and the DB constraints; the worker role can't change its inputs (§10.3) |
 | B4 | snapshot build → public data hosts | semi-trusted | HTTPS; host allowlist from manifest; sha256; size caps; geometry validation; text escaped |
-| B5 | API / worker → SeaweedFS | internal | per-service keys scoped to `runs/` |
+| B5 | API / worker → file store | internal | local: per-service SeaweedFS keys scoped to `runs/`. Hosted: the Railway Bucket's one key, over TLS (§10.3) |
 | B6 | our exports → student's Rhino / AutoCAD / browser | our output is their input | escaped text; no scripts or external refs in SVG/PDF; no XREFs in DXF |
 | B7 | browser → OpenFreeMap tiles | third party | CSP allowlist; tiles never reach the API |
 
@@ -502,8 +578,8 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | Component | Data | Who reaches it | If the attacker controls input | If its storage is breached |
 |---|---|---|---|---|
 | API | emails, sessions, project polygons | anyone on the internet (auth past login) | vertex bombs, huge bodies, injection, id enumeration → caps, validation, UUIDs, 404s | emails + argon2 hashes (slow to crack); polygons show where students work (low sensitivity) |
-| Worker | polygons, public data, generated files | Redis jobs only | can't: input is a `run_id` from our own DB | — |
-| Snapshot builder | public datasets | operator CLI only | poisoned upstream file → sha256 pin + validation | tampered snapshot → wrong geometry for everyone; caught by manifest hashes at worker start |
+| Worker | polygons, public data, generated files | nothing: it has no listening port and only reads `runs` | can't: its input is a row from our own DB | — |
+| Snapshot builder | public datasets | operator CLI only | poisoned upstream file → sha256 pin + validation | tampered snapshot → wrong geometry for everyone; caught by manifest hashes at start-up, and hosted the manifest's own hash is pinned in the settings (§7) |
 | Web | session cookie | the student | XSS via names → escaping + CSP | — |
 | SeaweedFS | exports (public-data derived) | api (presign), worker (write) | — | low sensitivity; links short-lived |
 | Postgres | all of the above | api, worker roles | — | full user list; backups encrypted; no payment data in v1 |
@@ -514,12 +590,12 @@ Regulation: emails are personal data, so account deletion is supported (§4.3). 
 
 | Principal | Can | Cannot |
 |---|---|---|
-| DB role `app_api` | read/write own-scoped `users`, `projects`; insert `runs`; insert `usage_events`; read `artifacts`, `sources`, `run_sources` | DDL; update/delete `usage_events`; write `artifacts` |
-| DB role `app_worker` | read `runs`, `projects`, `sources`; update `runs`; insert `artifacts`, `run_sources`, `usage_events` | read `users`; DDL |
-| DB role `migrator` | DDL, Alembic only, never at runtime | — |
-| S3 key `api` | read `runs/*` (to sign) | write, delete |
+| DB role `app_api` | read/write own-scoped `users`, `projects`; read/insert/delete `sessions`; insert `runs`; insert `usage_events`; read `artifacts`, `sources`, `run_sources` | DDL; update/delete `usage_events`; write `artifacts` |
+| DB role `app_worker` | read `runs`, `projects`, `sources`; update `runs` (state columns only: status, attempt, missing, error_code, progress, timestamps); insert `artifacts`, `run_sources`, `usage_events`, `sources` (mirrors the snapshot's source versions at start-up); for expiry, read `artifacts.run_id` and `storage_key` and delete `artifacts` | read `users`; read any other `artifacts` column; DDL |
+| DB role `migrator` | DDL, Alembic only, never at runtime. Hosted, migrations run in their own one-shot `migrate` service, so no running service holds these credentials | — |
+| S3 key `api` | read `runs/*` (to stream downloads) | write, delete. **Hosted gap:** a Railway Bucket has one read-write key, so the API's key can also write and delete. The API's code never does; revisit if buckets gain scoped keys (§16-41) |
 | S3 key `worker` | write, delete `runs/*` | anything else |
-| Network | only `web` and `api` ports exposed | Postgres, Redis, SeaweedFS reachable from outside compose |
+| Network | local: only `web` and `api` ports exposed. Hosted: only the web app (Vercel) and the API's domain (Railway, S12) are public | local: Postgres, SeaweedFS reachable from outside compose. Hosted: Postgres, worker, `migrate` reachable from outside Railway's private network |
 
 Defense in depth:
 - **Network:** TLS in front of `web` and `api` (§16-14); rate limits.
@@ -533,7 +609,7 @@ Defense in depth:
 
 ```
 browser ──polygon──▶ api ──validate──▶ postgres.projects
-browser ──options──▶ api ──hold (one tx)──▶ postgres.runs ──run_id──▶ redis ──▶ worker
+browser ──options──▶ api ──hold (one tx)──▶ postgres.runs ◀──claim (SKIP LOCKED)── worker
 worker  ──read─────▶ local snapshot (GeoParquet / COG)
 worker  ──files────▶ minio runs/{run_id}/… ──then rows──▶ postgres.artifacts + runs
 browser ──poll─────▶ api ──presign──▶ browser ──signed GET──▶ minio
@@ -556,10 +632,11 @@ browser ──poll─────▶ api ──presign──▶ browser ──si
 | | Quota: 10 concurrent submits with 1 credit → exactly 1 run; a failed run frees its credit; expired still counts | every push |
 | | Writers: refuse without sources; escaping (`<script>`, `../`, DXF control codes in names) | every push |
 | | Build: height chain, width chain, contour interval by unit, sliver removal | every push |
+| | Lots: address search (ranges, renamed streets, town / zip noise, near misses); map view and its cap; outlines (one lot, several, not touching, clipped at the data-area edge, over the plan); only the four S10 fields are exposed | every push |
 | **Property-based** (hypothesis) | random valid polygons in coverage → valid output inside boundary; random garbage → 422 code, never an exception | every push |
 | **Golden** (Phase 1+) | fixed site near NJIT + small frozen snapshot subset, both committed → re-open DXF/3DM; compare layers, entity counts, bboxes, sample coordinates (1 mm), units, origin, attribution. Not byte equality (file timestamps). Goldens change only via `make golden-update` + reviewed diff | every push |
-| **Integration** (compose) | happy path; partial (site without zoning coverage); crash once → succeeded; crash 3× → failed + credit back; hard timeout; SeaweedFS down; Redis down at submit → reaper; expiry | every push to main |
-| **Security** | cross-user access → 404 on every route; unauthenticated → 401 everywhere except `/health` and `/health/ready`; expired link refused; 100k-vertex polygon rejected < 100 ms; oversized body; rate limit; CSRF Origin check | every push to main |
+| **Integration** (compose) | happy path; partial (site without zoning coverage); crash once → succeeded; crash 3× → failed + credit back; hard timeout; SeaweedFS down; two workers racing for one run → exactly one claims it; expiry. **Where:** `make test-stack` (`tests/integration`) drives the compose stack over HTTP, nothing faked: the happy path with every download checked by hash, crash once, crash 3×, expiry, SeaweedFS down. Two workers racing and the hard timeout are tested a level down, where they can be made to happen on cue (worker `test_runs`, `test_job`). Partial needs an optional layer the snapshot lacks, so it waits for Phase 3's layers | every pull request and push to main |
+| **Security** | cross-user access → 404 on every route; unauthenticated → 401 everywhere except `/health`, `/health/ready` and the ways into an account (register, log in, verify, reset); expired link refused; 100k-vertex polygon rejected < 100 ms; oversized body; rate limit; CSRF Origin check. **Where:** `services/api/tests/test_security.py` sweeps the app's own route table for the 401 and 404 checks, so a new route is covered, or fails the suite until it is; it also has the expired verify and reset links. Elsewhere: body and vertex caps (`test_projects`), a 1M-vertex polygon refused in under 100 ms (sitekit `test_geometry`), CSRF Origin and forged tokens (`test_auth`), rate limits and the proxy secret (`test_edge`) | every pull request and push to main |
 | **Performance** | 20 sites ≤ 1 km² across Essex / Hudson → p95 ≤ 60 s on the reference machine (§16-14) | nightly / manual |
 | **Manual acceptance** | Chris, end of Phase 1, in Rhino 8 + AutoCAD: opens clean, units right, layers named, origin near 0,0, contours at real elevations, heights plausible, attribution visible | phase gate |
 
@@ -593,7 +670,12 @@ Don't start the next phase until the current phase's tests pass.
 | **1** | `sitekit snapshot build` (Essex + Hudson); `sitekit run` → DXF + 3DM site base; golden tests on the NJIT site | unit + golden tests pass; Chris signs off in Rhino (+ AutoCAD) |
 | **2** | API + worker + web: auth, draw, projects, runs, status, downloads, quota holds, reaper, expiry | integration + security tests pass |
 | **3** | diagrams 2–5 in 3 presets, SVG/PNG/PDF; field-only layers | diagram goldens; Chris's visual review |
-| **4** | v2, ordered by usage data: LiDAR heights, views, noise, demographics, landmarks, travel times, render-ready context, narrative | — |
+| **4** | **brief-guided analysis** (§17): brief + site in → rough board → tweak by chat, next question or sketch photo | §17.7 tests pass; one NJIT student uses it on a real studio brief (§16-33) |
+| **5** | v2, ordered by usage data: LiDAR heights, views, noise, demographics, landmarks, travel times, render-ready context | — |
+
+**Phase 1 exit (2026-11-11).** Unit and golden tests pass, and Chris has explained M1 and M7 back. The Rhino / AutoCAD sign-off is **pending**: a friend of Chris's is checking the golden site's files. Chris chose to start Phase 2 meanwhile, on a `phase-2` branch stacked on `phase-1`. Phase 1 merges when the sign-off arrives; anything it finds is fixed on `phase-1` first.
+
+**Phase 2 exit (2026-11-13).** Everything in its Delivers column is built and hosted, and Chris checked the hosted app end to end: sign-up, find a site, generate, download. In CI on PR #2, the integration suite passes (5 tests against the compose stack), and so do the database, API and security tests (292). Phase 2 merges after Phase 1, which still waits on its Rhino / AutoCAD sign-off.
 
 **Decision rule for heights.** Phase 1 reports the share of buildings with a measured height on the golden site. If it is under 50%, LiDAR-derived heights move into Phase 3.
 
@@ -612,6 +694,8 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | Quota hold transaction (§6.2) | writers (M6) |
 | Worker claim / heartbeat / commit with attempt token | web UI wiring (M12) |
 | Pipeline orchestration (M7): written by the agent at Chris's request (2026-11-10); Chris reviews it and explains it back before merge | compose, CI, Alembic setup |
+| | Brief-guided analysis (§17): written by the agent (Chris, 2026-11-11); Chris reviews it and explains it back before merge |
+| | Lots (M13, §5.6): written by the agent (Chris, 2026-11-12) |
 
 ---
 
@@ -621,8 +705,8 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 |---|---|---|
 | 1 | Sites outside Essex + Hudson: reject, or allow with global data (Overture + GLO-30)? Evidence (`docs/research/njit-studio-sites.md`): regular-semester sites found are all in Newark / Jersey City; abroad studios are summer-only. | reject with `out_of_coverage` |
 | 2 | Default export unit | ft |
-| 3 | Does the student also mark a site lot inside the analysis area (draw or click parcels)? | optional `site` polygon; diagrams highlight it |
-| 4 | Auth: library and sign-up rule (any email, or `@njit.edu` only)? | fastapi-users, email + password (argon2), email verification, any email |
+| 3 | Does the student also mark a site lot inside the analysis area (draw or click parcels)? | **resolved 2026-11-12 (Chris):** yes, by picking tax lots: type the address or click the lot (§5.6). The lot is the `site`; the analysis area is proposed around it. A hand-drawn area has no site lot |
+| 4 | Auth: library and sign-up rule (any email, or `@njit.edu` only)? | **resolved 2026-11-11 (Chris):** fastapi-users, email + password (argon2), email verification, any email |
 | 5 | Plan stub numbers | 10 runs / month, 1 km² |
 | 6 | Quota month timezone | calendar month, America/New_York |
 | 7 | Newark-area zoning source and per-municipality coverage | NJGIN Municipal Zoning; missing → `partial` |
@@ -632,12 +716,91 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 11 | Contour interval | 1 m / 2 ft, major every 5th |
 | 12 | The 3 style presets: names and look | Chris designs them in Phase 3 |
 | 13 | A1 targets | 50% activation, 30% retention |
-| 14 | Where it runs for real students (VPS? reference machine for the 60 s test?) and TLS setup | local compose only until Phase 2 ends |
+| 14 | Where it runs for real students (VPS? reference machine for the 60 s test?) and TLS setup | **resolved 2026-11-12 (Chris): Railway + Vercel** (§2). TLS from both hosts. The 60 s test runs on the Railway worker. How-to: `docs/deploying.md` |
 | 15 | ODbL: are DXF/3DM exports Produced Works or Derivative Databases? | treat as possibly derivative: label exported data "available under ODbL" in every file |
 | 16 | 30-day file retention OK? | yes |
 | 17 | AutoCAD available for the Phase 1 check? | NJIT Autodesk education license |
 | 18 | Which field-only layers ship empty (e.g. observed activity, attitudes, sensory, utilities)? | those four |
 | 19 | Postgres row-level security as a second isolation layer? | no in v1; scoped queries + tests |
-| 20 | Downloads: publish the S3 endpoint (behind TLS) so signed links work in the browser, or stream files through the API? | decide in Phase 2; S3 stays internal until then |
-| 21 | Replace ARQ + Redis with a Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED` on `runs`)? Job state would *be* run state: enqueue joins the hold transaction, and orphaned or lost jobs disappear as failure modes. ARQ is in maintenance mode. | keep ARQ (brief); revisit before Phase 2 |
-| 22 | M3 reads every row's geometry and filters near the site in Python (core DuckDB has no geometry functions, and runs need no extensions). Fast on the golden snapshot (0.3 s); is it fast enough on the full Essex + Hudson snapshot? | measure when that snapshot is built; if slow, snapshot format 2 adds bbox columns for row-group pruning |
+| 20 | Downloads: publish the S3 endpoint (behind TLS) so signed links work in the browser, or stream files through the API? | **resolved 2026-11-11 (default taken for the Friday build): stream through the API.** Simplest and tightest: no public store, no TLS for it. Revisit if files grow past a few tens of MB |
+| 21 | Replace ARQ + Redis with a Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED` on `runs`)? Job state would *be* run state: enqueue joins the hold transaction, and orphaned or lost jobs disappear as failure modes. ARQ is in maintenance mode. | **resolved 2026-11-11 (Chris): Postgres-backed queue.** Redis and ARQ removed (§2, §4.1, §5.4) |
+| 22 | M3 reads every row's geometry and filters near the site in Python (core DuckDB has no geometry functions, and runs need no extensions). Fast on the golden snapshot (0.3 s); is it fast enough on the full Essex + Hudson snapshot? | measure when that snapshot is built; if slow, snapshot format 2 adds bbox columns for row-group pruning. **Measured on `newark-downtown`** (18,887 buildings, 2026-11-12): a 500 ft site makes both files in 1.5 s; the 1 km² maximum, downtown, in 11.7 s at 464 MB peak. Fine at this size; the two counties are still unmeasured |
+| 23 | The first draft's check `(status = 'partial') = (missing non-empty)` rejects expiring a partial run unless expiry erases `missing[]`. Keep the list on expired runs (the check exempts `expired`), or clear it? | keep it: the run page can still say what the expired files contained |
+| 24 | With Redis gone, where do rate-limit counters (S6) live? In the API process is simplest but resets on restart and doesn't span several API instances. | in-process while there is one API instance; move to a Postgres table before running more than one |
+| 25 | Which mail provider sends verification and reset emails? The API has a `Mailer` interface; without a provider it refuses to send. | none yet: the local stack prints the link to the API log (`MAIL_MODE=console`), and by default skips verification altogether (`SKIP_EMAIL_VERIFICATION=true`, Chris 2026-11-12) so a supervised test needs no link. Both are local-only. A provider is needed before real students sign up |
+| 26 | §17: which language model and provider, and what spending cap per student per month? | none chosen; decide when Phase 4 starts. The model sits behind one interface, like `Mailer` |
+| 27 | §17: how long are uploaded briefs, photos and voice notes kept? Briefs are the instructor's writing; photos may show people. | 30 days, as §16-16; private to the uploader; never shown to or used for another student |
+| 28 | §17.3: which site facts move which default weights, and at what thresholds ("steep", "short walk")? | the placeholder table in the framework doc; tune after the first student |
+| 29 | §17: does a chat tweak cost quota? | no: only a run that produces export files is charged |
+| 30 | §17 vs T1: model text is not reproducible. | T1 covers geometry and data diagrams only. Model text is stored when generated and never silently regenerated |
+| 31 | §17 vs S8: a brief or a sketch label can carry instructions aimed at the model. | the model has no tools; it can only return board edits that pass a schema check, and its text is escaped like any other untrusted text |
+| 32 | §17: phone capture on the site visit, while "mobile" is out of scope for v1. | a responsive web page in Phase 4; no native app |
+| 33 | §17: who is the first student, and what do we watch? | one NJIT student on a real studio brief; watch what they tweak first and where they stop. Change the tool from that |
+| 34 | §5.3 said idempotency keys are kept 24 h, but the key lives on the run row (`unique (user_id, idempotency_key)`), so it lasts as long as the row. Add a purge, or keep it? | keep it: clients send a fresh UUID per request, and a longer memory only makes replays safer |
+| 35 | §5.6: the lots live in the API's memory, built at start-up. Fine for the golden snapshot (under 1,000 lots). The full Essex + Hudson snapshot has a few hundred thousand: how long does start-up take and how much memory does it hold? | in memory; measure when that snapshot is built. If too heavy, load the lots into PostGIS instead. **On `newark-downtown`:** 19,059 lots, built in 1.2 s, holding about 90 MB |
+| 36 | §5.6: how much to include around a lot. White asks for three to four blocks of neighborhood context; Newark's blocks run 250 to 600 ft. | 250 / 500 / 1,000 ft, starting at 500. Ask the first student which they used |
+| 37 | §5.6: the rule that learns a street's map name (60% of at least 3 lots, 20 m reach) is tuned on the golden snapshot, where it finds exactly two: Broad Street (43 lots the tax records put on MAYOR GIBSON) and Dr. Martin Luther King Jr. Boulevard (59 on ML KING BLVD). Does it hold across two counties? | keep it; review its output when the full snapshot is built. **On `newark-downtown`** it learns 56, nearly all right (Harrison's numbered streets, New Jersey Railroad Avenue, Paterson Street, Irvine Turner Boulevard). One is known wrong: 4 corner lots on DR MLK JR BLVD get Orange Street. Requiring a single road above the share would drop it, and three right ones with it (Schuyler Avenue, 7th Avenue, East Park Street), so the rule stays. A wrong name only adds a hint and a search hit |
+| 38 | Hosted sign-up with no mail provider (§16-25): print verification links to the API log (Chris forwards them), or skip verification? Skipping lets anyone with the URL claim any email address. | log the links (`MAIL_MODE=console`); skipping stays local-only |
+| 39 | S6 numbers. | per IP, set high enough for a studio logging in together from one campus address: log-in 30 per 5 min; sign-up 30 per hour; reset and verify-token requests 10 per hour; other auth posts 60 per hour. Per session (per IP when logged out): run submit and retry 30 per hour; lot search and map 120 per minute; lot outline 60 per minute. Tune with real use |
+| 40 | Deploying: upload from the CLI (`railway up`, `vercel deploy`) or deploy on every push to GitHub? Auto-deploy wants a branch that is always releasable, and Phase 1 and 2 are not on `main` yet. | the CLI, until `main` holds Phase 2 |
+| 41 | Hosted, the API holds the bucket's read-write key (§10.3). Accept it, or keep separate keys by running SeaweedFS on Railway too? | accept it for v1: one fewer service to run; nothing in the API writes files |
+| 42 | Hosted, how does the snapshot reach the API and worker: baked into their images, or published to the bucket and fetched at start-up? | the bucket (§7). Snapshots are never committed, so an image build can't see one. Changing it means updating two variables, not rebuilding, and the data lives with the app rather than on a laptop. Start-up fetches 49 MB from the same region |
+| 43 | First student test (2026-11-13, a 3DM in Rhino 8): 304 lot labels and 7 credit lines, all text dots, buried the site. rhino3dm writes text only as text dots (its `Text` has no constructor), and Rhino draws a dot at a fixed size on screen, in front of the model. How do labels and credits show? | **resolved 2026-11-13 (Chris):** lot labels and the full credits are switched off when the file opens; one short credit line stays visible, naming the copyright holders of the ODbL data and pointing to the Meta layers. If NJOGIS's terms (§7, still unverified) ask for a visible credit, it joins that line. Labels drawn as real text (a stroke font) would fix it properly: later, if students ask for labels |
+| 44 | §5.6: the lot picker lists each condominium unit as its own lot, with a small outline inside the building's lot (§7). Merge the units as M3 does, so clicking a condo building picks the whole lot? | not yet: exports merge them. Merge in M13 next |
+| 45 | 3DM draped lines: a bridge's or tunnel's centerline and road edge follow the ground under it (a bridge dips into the river valley), since decks aren't modeled | accept for v1 |
+| 46 | Address search across towns: the first test's "101 Warren St" found Harrison's lot first (no Newark lot has that number; Newark's "90-102 Warren St" came second). The result list shows the town. Rank by distance to the map view, or ask when an address matches in two towns? | none yet: ask the student which site they meant, then decide |
+
+---
+
+## 17. Brief-guided analysis (Phase 4)
+
+Added 2026-11-11 at Chris's direction. The full design, with the reasons behind it, is `docs/research/brief-guided-analysis-framework.md`. This section is the part the code must honor. Contracts and tables are written when Phase 4 starts, not before: they depend on what Phases 2 and 3 end up shipping.
+
+### 17.1 What it is
+
+A chatbot for site analysis. The student puts in a brief and a site and gets a rough board back; everything after that is a tweak.
+
+### 17.2 Flow
+
+| Step | What happens |
+|---|---|
+| **In** | brief (paste or upload) + site (the project's boundary). Optional: a one-line position, photos, sketches. Nothing else is required before the first result |
+| **Out** | the rough board: brief card, influence wheel with default weights, one data diagram and draft finding per influence, and the gaps only the student can fill |
+| **Tweak** | say it in chat, answer the next question, or upload a sketch photo. The tool files each tweak under the right influence. Every question can be skipped |
+
+### 17.3 The influence wheel
+
+- Eleven influences (White): location, neighborhood context, size and zoning, legal, natural features, man-made features, circulation, utilities, sensory, human and cultural, climate.
+- Weights: **core** (at most 3), **supporting** (at most 4), **baseline** (the rest).
+- **Default weights come from the site's data**, each with the site fact behind it (§16-28).
+- **The student sets the weights.** The tool asks once to confirm a change.
+- No influence can be removed. Size and zoning, legal, circulation and climate always keep at least their data diagram.
+
+### 17.4 Rules for the tool's questions
+
+- A question names one influence and quotes its reason: a site fact, a brief phrase, or the student's own words. No reason, no question.
+- At most 2 follow-ups per answer.
+- Questions are about conditions. Design responses are blank frames the student draws in (P4).
+- Off-wheel ideas go to a parked list, never into a question.
+
+### 17.5 Evidence
+
+Everything on the board carries one tag: **data** (named source), **observed** (the student, with date and time), **judged** (the student's rating or reading), **unknown** (asked, not answered). Anything the tool proposes is a **suggestion** until the student accepts it. This extends P2.
+
+### 17.6 Sketches
+
+- Photo upload only.
+- The student pins the sketch to the site base with two points and confirms any numbers the tool reads from it.
+- Rough dimensions are stored with their method (paced, counted, compared, measured) and shown as estimates.
+- The sketch appears on the board as drawn. The tool never redraws it.
+
+### 17.7 Tests that define "done"
+
+- Brief + site with no other input produces a complete rough board.
+- A question with no quoted reason, or a reason not found in its source, is rejected before it reaches the student.
+- A third follow-up is never sent.
+- The tool cannot write an `observed` or `judged` item; only a student action can.
+- A weight change by the student is never overridden by a later default.
+- Core and supporting limits hold; a removed influence is impossible.
+- One student's brief, photos and answers are never readable by another (S2).
+- Model output that fails the schema check changes nothing on the board (§16-31).

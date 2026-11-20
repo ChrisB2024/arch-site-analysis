@@ -203,6 +203,54 @@ def test_mesh_fills_the_boundary_exactly_on_the_ground() -> None:
     assert boundary.buffer(0.001).covers(shapely.MultiPoint(mesh.vertices[:, :2]))
 
 
+# --- the mesh's surface, for draping (spec §5.5) ------------------------------------------
+
+
+def test_ground_is_the_mesh_surface(golden: build.SiteModel) -> None:
+    """At every whole-cell triangle's centroid, the ground is the mean of its corners: the
+    same planes as the mesh, split along the same diagonals."""
+    mesh, ground = golden.mesh, golden.ground
+    corners = mesh.vertices[mesh.triangles]  # (m, 3 corners, xyz)
+    on_grid = np.all(np.isclose(corners[..., :2] / build.MESH_GRID_M % 1, 0), axis=(1, 2))
+    assert on_grid.sum() > 1000
+    whole = corners[on_grid]
+    centroids = whole[..., :2].mean(axis=1)
+    assert ground.at(centroids) == pytest.approx(whole[..., 2].mean(axis=1), abs=1e-9)
+    nodes = whole.reshape(-1, 3)
+    assert ground.at(nodes[:, :2]) == pytest.approx(nodes[:, 2], abs=1e-9)
+
+
+def test_a_draped_line_is_straight_wherever_the_mesh_is(golden: build.SiteModel) -> None:
+    x0, y0, x1, y1 = golden.boundary.bounds
+    line = np.array([[x0 + 3.3, y0 + 5.1], [x1 - 7.7, y1 - 2.9], [x0 + 40.2, y1 - 30.0]])
+    draped = golden.ground.drape(line)
+    assert len(draped) > 100  # a vertex at every grid line and diagonal it crosses
+    assert draped[0, :2] == pytest.approx(line[0]) and draped[-1, :2] == pytest.approx(line[-1])
+    assert LineString(line).buffer(1e-6).covers(shapely.MultiPoint(draped[:, :2]))
+    lift = draped[:, 2] - golden.ground.at(draped[:, :2])
+    assert lift == pytest.approx(np.full(len(draped), build.DRAPE_LIFT_M), abs=1e-9)
+    # Between two vertices the mesh is one plane, so the midpoint is on it too.
+    mid = (draped[:-1] + draped[1:]) / 2
+    assert golden.ground.at(mid[:, :2]) + build.DRAPE_LIFT_M == pytest.approx(mid[:, 2], abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("subtype", "road_class", "kind"),
+    [
+        ("rail", "standard_gauge", "rail"),
+        ("rail", None, "rail"),
+        ("road", "footway", "path"),
+        ("road", "steps", "path"),
+        ("road", "primary", "road"),
+        ("road", None, "road"),
+        ("water", None, "road"),
+    ],
+)
+def test_each_centerline_knows_its_layer(subtype: str, road_class: str | None, kind: str) -> None:
+    line = build.Centerline("r", 0, LineString([(0, 0), (1, 0)]), subtype, road_class, None, 0)
+    assert line.kind == kind
+
+
 def test_golden_model_is_inside_the_boundary_and_repeatable(golden: build.SiteModel) -> None:
     inside = golden.boundary.buffer(0.001)
     assert inside.covers(golden.road_surface)
