@@ -44,7 +44,8 @@ class Stored:
     storage key (`runs/{run_id}/{id}.{kind}`) is known without reading anything back."""
 
     id: uuid.UUID
-    kind: str  # 'dxf', '3dm', ...
+    layer: str  # 'site_base', or the diagram it is a sheet of, e.g. 'solid_void'
+    kind: str  # 'dxf', '3dm', 'svg', ...
     bytes: int
     sha256: str
 
@@ -184,10 +185,18 @@ async def complete(
             return False
 
         await conn.executemany(
-            "INSERT INTO artifacts (id, run_id, kind, bytes, sha256, storage_key) "
-            "VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO artifacts (id, run_id, layer, kind, bytes, sha256, storage_key) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7)",
             [
-                (a.id, run_id, a.kind, a.bytes, a.sha256, f"runs/{run_id}/{a.id}.{a.kind}")
+                (
+                    a.id,
+                    run_id,
+                    a.layer,
+                    a.kind,
+                    a.bytes,
+                    a.sha256,
+                    f"runs/{run_id}/{a.id}.{a.kind}",
+                )
                 for a in artifacts
             ],
         )

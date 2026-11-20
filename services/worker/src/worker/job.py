@@ -54,10 +54,22 @@ async def mirror_sources(conn: asyncpg.Connection, snapshot: Snapshot) -> None:
         )
 
 
-def artifact_id(run_id: uuid.UUID, kind: str) -> uuid.UUID:
-    """The same run and kind always give the same id, so a second attempt overwrites the
-    first attempt's file instead of leaving an orphan (spec T5: idempotent)."""
-    return uuid.uuid5(run_id, kind)
+def artifact_id(run_id: uuid.UUID, layer: str, kind: str) -> uuid.UUID:
+    """The same run, layer and kind always give the same id, so a second attempt overwrites
+    the first attempt's file instead of leaving an orphan (spec T5: idempotent). The site
+    base keeps the ids it had before there were sheets."""
+    return uuid.uuid5(run_id, kind if layer == pipeline.SITE_BASE else f"{layer}/{kind}")
+
+
+def options(stored: dict) -> pipeline.Options:
+    """A run's stored options (spec §5.3, canonical) as the pipeline's. Runs queued before
+    Phase 3 have no style; a run without a diagram doesn't need one."""
+    return pipeline.Options(
+        formats=tuple(stored["formats"]),
+        unit=stored["unit"],
+        layers=tuple(stored.get("layers", [pipeline.SITE_BASE])),
+        style=stored.get("style", "plain"),
+    )
 
 
 def _build(claimed: Claimed, snapshot: Snapshot, store: Store, progress: dict) -> tuple:
@@ -66,21 +78,21 @@ def _build(claimed: Claimed, snapshot: Snapshot, store: Store, progress: dict) -
     def on_progress(percent: int) -> None:
         progress["percent"] = min(percent, 95)  # 100 is only true once committed
 
-    options = pipeline.Options(
-        formats=tuple(claimed.options["formats"]), unit=claimed.options["unit"]
-    )
     bundle = pipeline.run(
         claimed.boundary,
         claimed.site,
-        options,
+        options(claimed.options),
         snapshot,
         run_id=str(claimed.run_id),
         progress=on_progress,
     )
+    made = [((pipeline.SITE_BASE, kind), data) for kind, data in bundle.files.items()]
+    made += list(bundle.sheets.items())  # keyed (diagram id, format)
     stored = []
-    for kind, data in bundle.files.items():
+    for (layer, kind), data in made:
         file = Stored(
-            id=artifact_id(claimed.run_id, kind),
+            id=artifact_id(claimed.run_id, layer, kind),
+            layer=layer,
             kind=kind,
             bytes=len(data),
             sha256=hashlib.sha256(data).hexdigest(),

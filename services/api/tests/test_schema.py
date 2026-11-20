@@ -275,6 +275,67 @@ async def test_any_other_storage_key_is_refused(db, owned, key: str) -> None:
     await refused(db, "storage_key_from_ids", ARTIFACT, artifact, run, "3dm", key, SHA)
 
 
+# --- artifacts: each file says which layer it is (Phase 3) ------------------------------------
+
+LAYERED = (
+    "INSERT INTO artifacts (id, run_id, layer, kind, storage_key, bytes, sha256) "
+    "VALUES ($1, $2, $3, $4, $5, 1024, $6)"
+)
+
+
+async def test_a_run_has_its_site_base_and_a_sheet_per_diagram_and_format(db, owned) -> None:
+    user, project = owned
+    run = await a_run(db, project, user, "succeeded")
+    for layer, kind in [
+        ("site_base", "dxf"),
+        ("site_base", "3dm"),
+        ("solid_void", "pdf"),
+        ("solid_void", "svg"),
+        ("climate", "pdf"),  # the same format for another diagram
+    ]:
+        artifact = uuid.uuid4()
+        await db.execute(LAYERED, artifact, run, layer, kind, f"runs/{run}/{artifact}.{kind}", SHA)
+
+
+async def test_a_file_written_before_sheets_is_site_base(db, owned) -> None:
+    user, project = owned
+    run, artifact = await a_run(db, project, user, "succeeded"), uuid.uuid4()
+    await db.execute(ARTIFACT, artifact, run, "dxf", f"runs/{run}/{artifact}.dxf", SHA)
+    assert await db.fetchval("SELECT layer FROM artifacts WHERE id = $1", artifact) == "site_base"
+
+
+@pytest.mark.parametrize(
+    ("layer", "kind", "constraint"),
+    [
+        ("site_base", "pdf", "site_base_iff_cad"),  # a sheet of no diagram
+        ("solid_void", "3dm", "site_base_iff_cad"),  # a CAD file filed as a diagram
+        ("../solid_void", "pdf", "layer_is_a_name"),
+        ("Solid_Void", "pdf", "layer_is_a_name"),
+        ("", "pdf", "layer_is_a_name"),
+    ],
+)
+async def test_a_file_under_the_wrong_layer_is_refused(
+    db, owned, layer: str, kind: str, constraint: str
+) -> None:
+    user, project = owned
+    run, artifact = await a_run(db, project, user, "succeeded"), uuid.uuid4()
+    key = f"runs/{run}/{artifact}.{kind}"
+    await refused(db, constraint, LAYERED, artifact, run, layer, kind, key, SHA)
+
+
+async def test_one_file_per_layer_and_kind(db, owned) -> None:
+    user, project = owned
+    run = await a_run(db, project, user, "succeeded")
+    first, second = uuid.uuid4(), uuid.uuid4()
+    await db.execute(LAYERED, first, run, "solid_void", "pdf", f"runs/{run}/{first}.pdf", SHA)
+    with pytest.raises(asyncpg.UniqueViolationError) as info:
+        async with db.transaction():
+            await db.execute(
+                LAYERED, second, run, "solid_void", "pdf", f"runs/{run}/{second}.pdf", SHA
+            )
+    assert info.value.constraint_name == "one_file_per_layer_and_kind"
+
+
 # --- roles: least privilege (spec §10.3) --------------------------------------------------------
 
 DENIED = [

@@ -65,7 +65,7 @@ def scenario(test):
     return wrapper
 
 
-async def queued(own: asyncpg.Connection, boundary: str) -> uuid.UUID:
+async def queued(own: asyncpg.Connection, boundary: str, options: dict = OPTIONS) -> uuid.UUID:
     user = await own.fetchval(
         "INSERT INTO users (email, hashed_password) VALUES ($1, 'x') RETURNING id",
         f"{uuid.uuid4().hex}@example.com",
@@ -82,7 +82,7 @@ async def queued(own: asyncpg.Connection, boundary: str) -> uuid.UUID:
         "RETURNING id",
         project,
         user,
-        json.dumps(OPTIONS),
+        json.dumps(options),
         "a" * 64,
         str(uuid.uuid4()),
     )
@@ -112,10 +112,44 @@ def test_a_run_by_the_park_ends_with_its_files_stored_and_credited(snapshot: Sna
         for f in files:
             data = store.files[f["storage_key"]]
             assert (len(data), hashlib.sha256(data).hexdigest()) == (f["bytes"], f["sha256"])
-            assert f["id"] == job.artifact_id(run_id, f["kind"])
+            assert f["id"] == job.artifact_id(run_id, f["layer"], f["kind"])
 
         credited = await own.fetch("SELECT source_id FROM run_sources WHERE run_id = $1", run_id)
         assert {"overture-buildings", "usgs-3dep-1m"} <= {c["source_id"] for c in credited}
+
+    check()
+
+
+def test_a_diagram_run_stores_each_sheet_as_its_own_file(snapshot: Snapshot) -> None:
+    @scenario
+    async def check(own: asyncpg.Connection, worker: asyncpg.Connection) -> None:
+        options = {
+            "layers": ["site_base", "solid_void"],
+            "formats": ["dxf", "pdf", "svg"],
+            "unit": "ft",
+            "style": "plain",
+        }
+        run_id = await queued(own, BY_THE_PARK, options)
+        store = MemoryStore()
+        await job.mirror_sources(worker, snapshot)
+        await job.work(worker, await runs.claim(worker), snapshot, store)
+
+        assert (await own.fetchval("SELECT error_code FROM runs WHERE id = $1", run_id)) is None
+        files = await own.fetch(
+            "SELECT * FROM artifacts WHERE run_id = $1 ORDER BY layer, kind", run_id
+        )
+        assert [(f["layer"], f["kind"]) for f in files] == [
+            ("site_base", "dxf"),
+            ("solid_void", "pdf"),
+            ("solid_void", "svg"),
+        ]
+        assert len({f["id"] for f in files}) == 3
+        for f in files:
+            assert f["id"] == job.artifact_id(run_id, f["layer"], f["kind"])
+            data = store.files[f["storage_key"]]
+            assert (len(data), hashlib.sha256(data).hexdigest()) == (f["bytes"], f["sha256"])
+        sheet = store.files[files[2]["storage_key"]]
+        assert sheet.startswith(b"<?xml") and b"FIG-SOLID" in sheet
 
     check()
 

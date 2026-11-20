@@ -62,8 +62,10 @@ def test_submit_queues_a_run_and_it_can_be_read_back(client: TestClient, sign_in
         "id": run_id,
         "status": "queued",
         "progress": 0,
+        "layers": ["site_base"],
         "formats": ["3dm", "dxf"],
         "unit": "ft",
+        "style": None,
         "missing": [],
         "error_code": None,
         "artifacts": [],
@@ -83,10 +85,11 @@ def test_options_are_stored_in_one_canonical_form(client: TestClient, sign_in, q
     [
         {"formats": []},
         {"formats": ["exe"]},
-        {"formats": ["svg"]},  # diagrams arrive in Phase 3
-        {"layers": ["climate"]},  # so do their layers
+        {"formats": ["svg"]},  # a sheet of no diagram
+        {"layers": ["solid_void"]},  # a diagram with no sheet format
+        {"layers": ["climate"]},  # not built yet
         {"unit": "furlong"},
-        {"style": "ink"},  # and styles
+        {"style": "ink"},  # not a preset
         {"area_m2": 1},  # unknown fields are refused, not ignored
     ],
 )
@@ -97,6 +100,49 @@ def test_a_bad_body_is_422_and_makes_no_run(client: TestClient, sign_in, query, 
         query("SELECT 1 FROM runs r JOIN users u ON u.id = r.user_id WHERE u.email = $1", email)
         == []
     )
+
+
+DIAGRAM = {"layers": ["solid_void"], "formats": ["pdf", "dxf"]}
+
+
+def test_a_diagram_run_is_queued_with_its_style(client: TestClient, sign_in, query) -> None:
+    sign_in()
+    answer = submit(client, project(client), **DIAGRAM)
+    assert answer.status_code == 202
+    run_id = answer.json()["run_id"]
+    stored = json.loads(run_row(query, run_id)["options"])
+    assert stored == {
+        "layers": ["site_base", "solid_void"],
+        "formats": ["dxf", "pdf"],
+        "unit": "ft",
+        "style": "plain",
+    }
+    run = client.get(f"/runs/{run_id}").json()
+    assert (run["layers"], run["style"]) == (["site_base", "solid_void"], "plain")
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"formats": ["svg", "png"]}, "pick a diagram"),
+        ({"layers": ["solid_void"], "formats": ["3dm"]}, "pick SVG, PNG or PDF"),
+    ],
+)
+def test_options_the_pipeline_refuses_say_what_to_fix(
+    client: TestClient, sign_in, changes, says
+) -> None:
+    sign_in()
+    answer = submit(client, project(client), **changes)
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid_options")
+    assert says in answer.json()["message"]
+
+
+def test_a_style_without_a_diagram_is_the_same_request(client: TestClient, sign_in) -> None:
+    sign_in()
+    project_id = project(client)
+    first = submit(client, project_id, key="k1")
+    again = submit(client, project_id, key="k1", style="plain")
+    assert again.json() == first.json()
 
 
 @pytest.mark.parametrize("key", [None, "", "has space", "x" * 129])
@@ -295,26 +341,39 @@ def test_a_retry_needs_a_free_credit(client: TestClient, sign_in, query) -> None
 # --- downloads (spec S5) -------------------------------------------------------------------------
 
 
-def finish(query, files, run_id: str, kind: str = "dxf", data: bytes = b"0\nSECTION\n") -> str:
-    """Make the run look finished, with one stored file. Returns the file's download path."""
+def finish(
+    query,
+    files,
+    run_id: str,
+    kind: str = "dxf",
+    data: bytes = b"0\nSECTION\n",
+    layer: str = "site_base",
+    status: str = "succeeded",
+) -> str:
+    """Make the run look finished, with one more stored file. Returns its download path."""
     artifact = uuid.uuid4()
     key = f"runs/{run_id}/{artifact}.{kind}"
     files.files[key] = data
     query(
-        "UPDATE runs SET status = 'succeeded', progress = 100, finished_at = now() WHERE id = $1",
+        "UPDATE runs SET status = $2::run_status, progress = 100, finished_at = now() "
+        "WHERE id = $1",
         uuid.UUID(run_id),
+        status,
     )
     query(
-        "INSERT INTO artifacts (id, run_id, kind, storage_key, bytes, sha256) "
-        "VALUES ($1, $2, $3::artifact_kind, $4, $5, $6)",
+        "INSERT INTO artifacts (id, run_id, layer, kind, storage_key, bytes, sha256) "
+        "VALUES ($1, $2, $3, $4::artifact_kind, $5, $6, $7)",
         artifact,
         uuid.UUID(run_id),
+        layer,
         kind,
         key,
         len(data),
         "a" * 64,
     )
-    return f"/runs/{run_id}/files/{kind}"
+    if layer == "site_base":
+        return f"/runs/{run_id}/files/{kind}"
+    return f"/runs/{run_id}/files/{layer}/{kind}"
 
 
 def test_a_finished_run_lists_its_files_and_they_download(
@@ -324,7 +383,7 @@ def test_a_finished_run_lists_its_files_and_they_download(
     run_id = submit(client, project(client)).json()["run_id"]
     path = finish(query, files, run_id, data=b"the drawing")
     assert client.get(f"/runs/{run_id}").json()["artifacts"] == [
-        {"kind": "dxf", "url": path, "bytes": 11, "sha256": "a" * 64}
+        {"layer": "site_base", "kind": "dxf", "url": path, "bytes": 11, "sha256": "a" * 64}
     ]
     got = client.get(path)
     assert (got.status_code, got.content) == (200, b"the drawing")
@@ -335,6 +394,37 @@ def test_a_finished_run_lists_its_files_and_they_download(
         "SELECT kind::text FROM usage_events WHERE run_id = $1 ORDER BY id", uuid.UUID(run_id)
     )
     assert [e["kind"] for e in events] == ["run_held", "artifact_downloaded"]
+
+
+def test_a_diagram_runs_sheets_are_listed_after_the_site_base_and_download(
+    client: TestClient, sign_in, query, files
+) -> None:
+    sign_in()
+    run_id = submit(client, project(client), **DIAGRAM).json()["run_id"]
+    pdf = finish(query, files, run_id, "pdf", b"%PDF-1.4", layer="solid_void")
+    dxf = finish(query, files, run_id, "dxf", b"the drawing")
+    svg = finish(query, files, run_id, "svg", b"<svg/>", layer="solid_void")
+    listed = client.get(f"/runs/{run_id}").json()["artifacts"]
+    assert [(a["layer"], a["kind"], a["url"]) for a in listed] == [
+        ("site_base", "dxf", dxf),
+        ("solid_void", "pdf", pdf),
+        ("solid_void", "svg", svg),
+    ]
+    assert svg == f"/runs/{run_id}/files/solid_void/svg"
+    got = client.get(svg)
+    assert (got.status_code, got.content) == (200, b"<svg/>")
+    assert got.headers["content-type"].startswith("image/svg+xml")
+    assert got.headers["content-disposition"] == "attachment"
+    assert "sandbox" in got.headers["content-security-policy"]
+    assert client.get(pdf).headers["content-type"] == "application/pdf"
+    # Each file has one path: no sheet by the short one, no site base by the long one.
+    for path in (
+        f"/runs/{run_id}/files/svg",
+        f"/runs/{run_id}/files/site_base/dxf",
+        f"/runs/{run_id}/files/solid_void/dxf",
+        f"/runs/{run_id}/files/climate/svg",
+    ):
+        assert client.get(path).status_code == 404
 
 
 def test_nobody_else_can_download_it(client: TestClient, sign_in, query, files) -> None:

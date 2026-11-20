@@ -434,3 +434,30 @@ def test_cli_exit_code_1_when_the_run_fails(tmp_path: Path, capsys) -> None:
 def test_cli_exit_code_2_for_bad_options_or_files(tmp_path: Path) -> None:
     assert cli(tmp_path, "--formats", "pdf") == 2
     assert cli(tmp_path, boundary=tmp_path / "missing.geojson") == 2
+
+
+def test_cli_writes_each_sheet_by_diagram_and_format(tmp_path: Path) -> None:
+    assert cli(tmp_path, "--layers", "site_base,solid_void", "--formats", "dxf,pdf,svg") == 0
+    out = tmp_path / "out"
+    assert {p.name for p in out.iterdir()} == {
+        "site.dxf",
+        "solid_void.pdf",
+        "solid_void.svg",
+        "manifest.json",
+    }
+    listed = json.loads((out / "manifest.json").read_text())["files"]
+    assert [f["name"] for f in listed] == ["site.dxf", "solid_void.pdf", "solid_void.svg"]
+    assert (out / "solid_void.pdf").read_bytes().startswith(b"%PDF")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("--layers", "site_base,solid_void"),  # a diagram, but no sheet format
+        ("--layers", "solid_void", "--formats", "pdf"),  # no site base
+        ("--layers", "site_base,solid_void", "--formats", "pdf", "--style", "ink"),
+    ],
+)
+def test_cli_exit_code_2_for_bad_diagram_options(tmp_path: Path, extra: tuple) -> None:
+    assert cli(tmp_path, *extra) == 2
+    assert not (tmp_path / "out").exists()

@@ -9,10 +9,16 @@ const FORMATS = [
   { id: "dxf", label: "DXF drawing", hint: "2D plan for AutoCAD or Rhino" },
   { id: "3dm", label: "3D Rhino model", hint: "Buildings on the terrain" },
 ];
+// A diagram comes as a sheet, in any of these (spec §5.7).
+const SHEET_FORMATS = ["pdf", "svg", "png"];
+const DIAGRAMS: Record<string, string> = { solid_void: "Solid–void" };
+const SITE_BASE = "site_base";
 // What a student reads when a run fails (spec P5): what happened, and what to do next.
 const FAILURES: Record<string, string> = {
   data_unavailable: "We don't have the data this site needs yet.",
   timeout: "This took too long and was stopped. Try a smaller site.",
+  write_failed:
+    "We couldn't lay out one of the files. A diagram sheet tops out at ARCH E, so a very large or long area may not fit: try a smaller one.",
   worker_lost: "The run was interrupted on our side.",
 };
 const LAYER_NAMES: Record<string, string> = {
@@ -31,21 +37,39 @@ const when = (iso: string) =>
   });
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const describe = (run: Run) =>
-  `${run.formats.map((f) => f.toUpperCase()).join(" + ")} · ${run.unit === "ft" ? "feet" : "meters"}`;
+const upper = (formats: string[]) => formats.map((f) => f.toUpperCase()).join(" + ");
+const describe = (run: Run) => {
+  const cad = run.formats.filter((f) => !SHEET_FORMATS.includes(f));
+  const sheets = run.formats.filter((f) => SHEET_FORMATS.includes(f));
+  const parts = cad.length > 0 ? [upper(cad)] : [];
+  for (const layer of run.layers ?? []) {
+    if (layer !== SITE_BASE) parts.push(`${DIAGRAMS[layer] ?? layer} ${upper(sheets)}`);
+  }
+  return `${parts.join(" · ")} · ${run.unit === "ft" ? "feet" : "meters"}`;
+};
+// What a file is called on the button, and on disk (named in the browser, spec S4).
+const fileLabel = (file: Run["artifacts"][number]) =>
+  file.layer === SITE_BASE
+    ? file.kind.toUpperCase()
+    : `${DIAGRAMS[file.layer] ?? file.layer} ${file.kind.toUpperCase()}`;
+const fileName = (project: Project, run: Run, file: Run["artifacts"][number]) =>
+  file.layer === SITE_BASE
+    ? `${fileStem(project.name)}-${run.unit}.${file.kind}`
+    : `${fileStem(project.name)}-${file.layer.replace(/_/g, "-")}-${run.unit}.${file.kind}`;
+const fileKey = (file: Run["artifacts"][number]) => `${file.layer}/${file.kind}`;
+const same = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
 
 function Downloads({ run, project }: { run: Run; project: Project }) {
-  const stem = fileStem(project.name);
   return (
     <div className="downloads">
       {run.artifacts.map((file) => (
         <a
-          key={file.kind}
+          key={fileKey(file)}
           className="button download"
           href={`/api${file.url}`}
-          download={`${stem}-${run.unit}.${file.kind}`}
+          download={fileName(project, run, file)}
         >
-          <span>Download {file.kind.toUpperCase()}</span>
+          <span>Download {fileLabel(file)}</span>
           <span className="hint">{Math.max(1, Math.round(file.bytes / 1024))} KB</span>
         </a>
       ))}
@@ -130,7 +154,15 @@ function Latest({
   );
 }
 
-function Explainer({ unit, withLot }: { unit: "ft" | "m"; withLot: boolean }) {
+function Explainer({
+  unit,
+  withLot,
+  withDiagram,
+}: {
+  unit: "ft" | "m";
+  withLot: boolean;
+  withDiagram: boolean;
+}) {
   const contours = unit === "ft" ? "every 2 ft" : "every 1 m";
   return (
     <details className="explainer">
@@ -164,6 +196,15 @@ function Explainer({ unit, withLot }: { unit: "ft" | "m"; withLot: boolean }) {
           layers switched off when the file opens: turn on <code>Parcels::Labels</code> to see
           the lot numbers.
         </li>
+        {withDiagram && (
+          <li>
+            <strong>Solid–void sheet</strong>: buildings in black, open ground in white
+            {withLot ? ", your lot outlined in red" : ""}. Printed to scale (
+            {unit === "ft" ? "1\" = 100'-0\" or smaller" : "1:1000 or smaller"}) on the smallest
+            ARCH sheet the area fits, with a scale bar, true north and the data credits. PDF to
+            print, SVG to edit in Illustrator (each group is named), PNG to drop in a board.
+          </li>
+        )}
         <li>
           <strong>Empty layers for your site visit</strong>: activity, attitudes, sensory and
           utilities. Draw your observations there.
@@ -183,6 +224,8 @@ type Props = {
 export default function SitePanel({ project, usage, onUsageChanged, onDelete }: Props) {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [formats, setFormats] = useState<string[]>(["dxf", "3dm"]);
+  const [solidVoid, setSolidVoid] = useState(false);
+  const [sheetFormats, setSheetFormats] = useState<string[]>(["pdf"]);
   const [unit, setUnit] = useState<"ft" | "m">("ft");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -247,11 +290,18 @@ export default function SitePanel({ project, usage, onUsageChanged, onDelete }: 
     : null;
   const outOfRuns = usage !== null && usage.runs_left === 0;
   const resets = usage ? day(usage.period_end) : "";
+  // What "Generate" sends: a diagram needs a sheet format, and a sheet format a diagram,
+  // or the API refuses the run (spec §8).
+  const layers = solidVoid ? ["solid_void"] : [];
+  const asked = solidVoid ? [...formats, ...sheetFormats] : formats;
+  const nothing = asked.length === 0;
+  const noSheet = solidVoid && sheetFormats.length === 0;
   const sameAsReady =
     latest !== null &&
     (latest.status === "succeeded" || latest.status === "partial") &&
     latest.unit === unit &&
-    [...latest.formats].sort().join() === [...formats].sort().join();
+    same(latest.formats, asked) &&
+    same(latest.layers ?? [SITE_BASE], [SITE_BASE, ...layers]);
   const earlier = (runs ?? []).slice(1);
 
   return (
@@ -311,7 +361,36 @@ export default function SitePanel({ project, usage, onUsageChanged, onDelete }: 
               </label>
             );
           })}
+          <label className={solidVoid ? "format wide on" : "format wide"}>
+            <input
+              type="checkbox"
+              checked={solidVoid}
+              onChange={(e) => setSolidVoid(e.target.checked)}
+            />
+            <strong>Solid–void diagram</strong>
+            <span className="hint">Figure-ground sheet, printed to scale</span>
+          </label>
         </div>
+        {solidVoid && (
+          <div className="segmented" role="group" aria-label="Sheet formats">
+            {SHEET_FORMATS.map((f) => {
+              const on = sheetFormats.includes(f);
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={on}
+                  className={on ? "on" : ""}
+                  onClick={() =>
+                    setSheetFormats(on ? sheetFormats.filter((x) => x !== f) : [...sheetFormats, f])
+                  }
+                >
+                  {f.toUpperCase()}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="segmented" role="radiogroup" aria-label="Units">
           {(["ft", "m"] as const).map((u) => (
             <button
@@ -328,15 +407,19 @@ export default function SitePanel({ project, usage, onUsageChanged, onDelete }: 
         </div>
         <button
           className="button primary"
-          disabled={busy || active || formats.length === 0 || outOfRuns}
-          onClick={() => start(`/projects/${project.id}/runs`, { formats, unit })}
+          disabled={busy || active || nothing || noSheet || outOfRuns}
+          onClick={() =>
+            start(`/projects/${project.id}/runs`, { layers, formats: asked, unit })
+          }
         >
           {active ? "Working…" : busy ? "Starting…" : "Generate files"}
         </button>
         <p className="hint">
-          {formats.length === 0
+          {nothing
             ? "Pick at least one file."
-            : outOfRuns
+            : noSheet
+              ? "Pick PDF, SVG or PNG for the diagram."
+              : outOfRuns
               ? `You've used this month's ${usage?.runs_limit} runs. They reset on ${resets}.`
               : sameAsReady
                 ? "You already have these files below. Generating again uses a run."
@@ -375,12 +458,12 @@ export default function SitePanel({ project, usage, onUsageChanged, onDelete }: 
                   <div className="row wrap">
                     {run.artifacts.map((file) => (
                       <a
-                        key={file.kind}
+                        key={fileKey(file)}
                         className="link"
                         href={`/api${file.url}`}
-                        download={`${fileStem(project.name)}-${run.unit}.${file.kind}`}
+                        download={fileName(project, run, file)}
                       >
-                        {file.kind.toUpperCase()}
+                        {fileLabel(file)}
                       </a>
                     ))}
                   </div>
@@ -392,7 +475,11 @@ export default function SitePanel({ project, usage, onUsageChanged, onDelete }: 
       )}
 
       <section className="panel-section">
-        <Explainer unit={latest?.unit ?? unit} withLot={project.site !== null} />
+        <Explainer
+          unit={latest?.unit ?? unit}
+          withLot={project.site !== null}
+          withDiagram={solidVoid || (latest?.layers ?? []).includes("solid_void")}
+        />
       </section>
     </>
   );
