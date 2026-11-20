@@ -136,7 +136,7 @@ def test_a_diagram_run_stores_each_sheet_as_its_own_file(snapshot: Snapshot) -> 
 
         assert (await own.fetchval("SELECT error_code FROM runs WHERE id = $1", run_id)) is None
         files = await own.fetch(
-            "SELECT * FROM artifacts WHERE run_id = $1 ORDER BY layer, kind", run_id
+            "SELECT * FROM artifacts WHERE run_id = $1 ORDER BY layer, kind::text", run_id
         )
         assert [(f["layer"], f["kind"]) for f in files] == [
             ("site_base", "dxf"),
