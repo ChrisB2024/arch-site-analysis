@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -87,7 +87,7 @@ Rules the code must never break. Each has at least one test in §12.
   - valid
   - clipped to the boundary
   - snapped to a 1 mm grid
-  - free of slivers (after clipping, pieces < 0.5 m² or < 0.1 m wide are dropped)
+  - free of slivers (after clipping, pieces < 0.5 m² or < 0.1 m wide are dropped; line pieces < 0.1 m long too)
 - **T4 Run states.** Only the transitions in §4.1 can happen. A status change and its artifact rows commit in one transaction.
 - **T5 Runs** are:
   - idempotent: a re-run writes the same storage keys
@@ -121,6 +121,7 @@ Rules the code must never break. Each has at least one test in §12.
   - Remote data and our own exports are untrusted text: names are escaped before entering SVG/DXF/PDF.
   - Fetch URLs come only from the pinned manifest.
 - **S9 Dependencies** are pinned with lockfiles and audited in CI.
+- **S10 No personal data from tax records.** Parcel snapshots request only an allowlist of fields. Owner names, owner mailing addresses and deed references are never requested or written, and are filtered again even if a server returns them.
 
 ---
 
@@ -182,7 +183,8 @@ Rules:
 ### 5.1 CLI (Phase 1)
 
 ```
-sitekit snapshot build --region essex-hudson --version 2026.11 --out ./snapshots
+sitekit snapshot build --region area.geojson --name golden-washington-park --version 2026.11 --out <new dir>
+sitekit snapshot verify <dir>
 sitekit run --boundary area.geojson [--site lot.geojson] \
             --formats dxf,3dm --unit ft --snapshot ./snapshots/2026.11 --out ./out
 ```
@@ -206,7 +208,20 @@ sitekit run --boundary area.geojson [--site lot.geojson] \
 - Entirely inside the coverage region.
 - `site` (optional): same rules, and inside `boundary` (default, §16-3).
 
-Error codes: `not_polygon`, `has_holes`, `too_many_vertices`, `self_intersection`, `too_small`, `too_large`, `out_of_coverage`, `site_outside_boundary`.
+Error codes:
+
+| Code | When |
+|---|---|
+| `not_polygon` | wrong GeoJSON type; malformed or non-finite coordinates; lon/lat out of range; ring not closed; fewer than 3 distinct vertices |
+| `has_holes` | more than one ring |
+| `too_many_vertices` | over the cap, checked **before** any geometry is built |
+| `repeated_vertex` | two consecutive identical vertices after rounding |
+| `self_intersection` | the ring crosses or touches itself |
+| `too_small`, `too_large` | geodesic area outside the limits |
+| `out_of_coverage` | not entirely inside the coverage region |
+| `site_outside_boundary` | the site lot is not inside the boundary |
+
+Every error names the field that failed (`boundary` or `site`).
 
 ### 5.3 HTTP API
 
@@ -275,6 +290,7 @@ Payload shapes:
 - **Visible:**
   - DXF / 3DM: attribution and origin text on `META-*` layers, placed just outside the boundary's bounding box.
   - SVG / PNG / PDF: a sheet footer.
+- **Geometry by format.** DXF is a 2D drawing: linework at z = 0, contours at their true elevation. 3DM adds building solids standing on the terrain and the terrain mesh; its flat linework (boundary, roads, parcels) is also at z = 0. Each 3DM building carries `id`, `height_m`, `height_source` and `base_elevation_m` as user text. Metadata keys are prefixed `archimap_` (CRS, origin easting/northing/lon/lat, unit, snapshot, run id, attribution, licenses).
 - **Layers** (draft; names are Chris's call):
 
 | DXF layer | 3DM path | Content |
@@ -290,7 +306,7 @@ Payload shapes:
 | `TOPO-MAJOR` / `TOPO-MINOR` | `Terrain::Contours::Major` / `::Minor` | contours at true elevation |
 | — | `Terrain::Mesh` | terrain mesh |
 | `META-ATTRIBUTION`, `META-ORIGIN` | `Meta::Attribution`, `Meta::Origin` | credits; origin marker + offset text |
-| `FIELD-*` | `Field::*` | empty field-only layers |
+| `FIELD-ACTIVITY`, `-ATTITUDES`, `-SENSORY`, `-UTILITIES` | `Field::Activity`, … | empty field-only layers (§16-18) |
 
 Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. The student can then redraw over each group separately.
 
@@ -369,29 +385,33 @@ Every row gets pinned (version + sha256) in the snapshot manifest and mirrored i
 
 | id | Used for | Source | License | Status |
 |---|---|---|---|---|
-| `overture-buildings` | footprints, height, floors | Overture Maps, buildings theme | ODbL-1.0 | pin release |
-| `overture-transportation` | road centerlines, class, lanes, width | Overture Maps, transportation theme | ODbL-1.0 | pin release |
+| `overture-buildings` | footprints, height, floors | Overture Maps, buildings theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
+| `overture-transportation` | road centerlines, class, width, bridge/tunnel level (no lane counts) | Overture Maps, transportation theme | ODbL-1.0 | **pinned** `2026-10-21.0` |
 | `osm-nj` | sidewalks, crossings, transit stops (fallback) | OpenStreetMap NJ extract | ODbL-1.0 | pin date |
-| `usgs-3dep-1m` | terrain, contours, building bases | USGS 3DEP 1 m DEM | public domain | verify coverage |
-| `nj-modiv` | parcels, property class (existing uses) | NJOGIS Parcels and MOD-IV Composite | verify terms | verify fields |
+| `usgs-3dep-1m` | terrain, contours, building bases | USGS 3DEP 1 m DEM | public domain | **pinned** project `NJ_NE6County_B23` (2023 lidar, published 2026-09-17); NAD83 / UTM 18N, NAVD88 m |
+| `nj-modiv-parcels` | parcels, property class, value, year built, stories (`BLDG_DESC`), dwellings | NJOGIS Parcels and MOD-IV Composite | NJOGIS terms, verify | **pinned** to data edit date `2026-08-18`; S10 field allowlist |
 | `nj-zoning` | zoning districts | NJGIN Municipal Zoning / city maps | verify | verify per municipality (§16-7) |
 | `njdot-traffic` | traffic volume → arrow weight | NJDOT traffic counts | verify | verify local-street coverage (§16-9) |
 | `njt-gtfs`, `path-gtfs` | bus, light rail, PATH stops | NJ Transit, PANYNJ | developer license, verify | §16-8 |
 | `noaa-isd-ewr` | wind rose | NOAA ISD hourly, Newark Liberty | public domain | pin year range |
-| `tiger-counties` | coverage region | US Census TIGER/Line | public domain | pin year |
+| `tiger-counties` | coverage region | US Census TIGERweb | public domain | TIGERweb current, retrieval date recorded |
 
 **Snapshot.**
 - `sitekit snapshot build` downloads every source once for the region, clips, and writes GeoParquet (vectors) + COG (rasters) + `manifest.json` (id, version, license, attribution, sha256 per file).
 - Runs read only the snapshot. A new snapshot is a new version, and old runs keep theirs.
+- Overture attribution is composed from the upstream datasets actually present (e.g. OpenStreetMap, Microsoft ML Buildings, TomTom).
+- The worker has no internet access, so its image must ship DuckDB's extensions pre-installed.
+- Parcel data quirks for M3: `YR_CONSTR = 0` means unknown; `BLDG_DESC` encodes stories (e.g. `22SB` = 22 stories). M3 reads the leading number before `S` (`2.5SF` → 2.5, `3SF1UG` → 3); anything else, or 0, is unknown.
+- The DEM's NAD83 / UTM 18N grid is used as WGS 84 / UTM 18N, unshifted. PROJ's default NAD83 → WGS 84 transformation (EPSG:1188) is a null shift too; the ~1 m datum difference is below the building and road data's accuracy, and it avoids resampling the DEM.
 
-**Fallback chains** (values are drafts for Chris to set):
+**Fallback chains** (road widths and the 3.2 m floor height are still drafts for Chris to set):
 
 | What | Chain | Recorded as |
 |---|---|---|
-| Building height | Overture `height` → `num_floors` × 3.2 m → default by MOD-IV property class → 6 m | `height_source` ∈ `measured, floors, class_default, fallback` |
-| Road width | `width` tag → `lanes` × 3.3 m → class default (motorway 22, primary 15, secondary 12, tertiary 10, residential 9, service 5 m) | `width_source` |
-| Contours | DEM smoothed (Gaussian σ = 2 m); interval 1 m (unit m) or 2 ft (unit ft); every 5th is major | — |
-| Terrain mesh | 2 m grid, clipped to boundary | — |
+| Building height | Overture `height` → floors × 3.2 m (Overture `num_floors`, else MOD-IV stories from `BLDG_DESC`) → median measured height of the site's buildings in the same MOD-IV property class (needs ≥ 5 measured) → median of all the site's measured buildings (≥ 5) → 6 m. Decided by Chris 2026-11-10: estimates follow what is typical around the site, not a fixed table. | `height_source` ∈ `measured, floors, class_median, area_median, fallback`; the last three are "estimated" |
+| Road width | Overture `width_rules` (only a rule covering the whole segment) → class default (motorway 22, trunk 18, primary 15, secondary 12, tertiary 10, residential / unclassified / living street 9, service 5 m). Overture has no lane counts. Footways, rail, water and tunnels get a centerline but no surface. | `measured` or `class_default`, counted in the manifest |
+| Contours | DEM smoothed (Gaussian σ = 2 m); interval 1 m (unit m) or 2 ft (unit ft); every 5th is major; lines simplified to 5 cm | — |
+| Terrain mesh | 2 m grid, cut exactly at the boundary (cut cells are kept whatever their size, so the edge has no notches) | — |
 | Building base | minimum DEM elevation under the footprint | — |
 
 ---
@@ -405,12 +425,13 @@ Pure function of (boundary, site, options, snapshot). Used identically by the CL
 | 1 | validate inputs (§5.2) | 5% |
 | 2 | pick UTM zone from centroid; compute rounded origin | — |
 | 3 | read snapshot layers for bbox + 50 m margin | 30% |
-| 4 | clip, reproject, shift origin, snap to 1 mm, drop slivers, sort by stable id | 45% |
+| 4 | clip, reproject, shift origin, snap to 1 mm, drop slivers, sort by stable id (see below) | 45% |
 | 5 | build terrain mesh, contours, road edges, massing on terrain | 70% |
 | 6 | diagrams (Phase 3) | 85% |
 | 7 | write files with metadata + attribution | 95% |
 | 8 | verify: re-open each file; check units, origin, attribution, geometry inside boundary | 100% |
 
+- **Step 4 clipping.** Buildings and parcels are clipped to the boundary. Road centerlines and terrain cover the read area (boundary + 50 m): a street drawn along the boundary still has a curb inside it, and contours need terrain past the line. M4 clips what it builds from them with M3's clip functions, so T3 has one implementation.
 - **Returns** `ExportBundle {files, sources_used, missing[], stats}`.
 - **On failure** returns `PipelineError(code, layer)`.
 - **Worker's part after the pipeline:** upload to `runs/{run_id}/{artifact_id}.{kind}`, then commit artifact rows + status in one transaction.
@@ -436,7 +457,7 @@ Each module is a black box: callers depend only on its inputs and outputs.
 |---|---|---|---|---|
 | **M1 `sitekit.geometry`** | GeoJSON, plan limits, coverage | `Site` (polygons, area_m2, centroid) or `ValidationError(code)` | pure; never repairs; the only area function | first code touching untrusted input: size caps before parsing |
 | **M2 `sitekit.sources`** | region, version | snapshot files + manifest; `SourceRef`s | every read goes through the manifest; no network at run time | HTTPS only, host allowlist, sha256, size caps |
-| **M3 `sitekit.layers`** | snapshot, `Site`, CRS | `LayerSet` + `missing[]` | T2, T3; stable order | geometry from data validated like user input |
+| **M3 `sitekit.layers`** | snapshot, `Site` | `LayerSet` (local frame, layers, terrain, sources) + `missing[]` + dropped counts | T2, T3 (roads, terrain: read area); stable order; site outside the snapshot → `out_of_snapshot` | data geometry gets M1's checks; failures dropped and counted, never repaired |
 | **M4 `sitekit.build`** | `LayerSet` | `SiteModel` | buildings sit on terrain; every building has `height_source` | — |
 | **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
 | **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
@@ -576,6 +597,8 @@ Don't start the next phase until the current phase's tests pass.
 
 **Decision rule for heights.** Phase 1 reports the share of buildings with a measured height on the golden site. If it is under 50%, LiDAR-derived heights move into Phase 3.
 
+**Result (2026-11-07):** in the golden snapshot, 162 of 454 Overture buildings (36%) have a height, and 269 (59%) have neither height nor floors. **LiDAR heights move into Phase 3.** Meanwhile, the height chain adds MOD-IV stories (`BLDG_DESC`) after Overture floors.
+
 ---
 
 ## 15. Who builds what
@@ -588,7 +611,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | Run transition function (§4.1) | layer readers, build steps (M3, M4) |
 | Quota hold transaction (§6.2) | writers (M6) |
 | Worker claim / heartbeat / commit with attempt token | web UI wiring (M12) |
-| Pipeline orchestration (M7) | compose, CI, Alembic setup |
+| Pipeline orchestration (M7): written by the agent at Chris's request (2026-11-10); Chris reviews it and explains it back before merge | compose, CI, Alembic setup |
 
 ---
 
@@ -596,7 +619,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 
 | # | Question | Default until answered |
 |---|---|---|
-| 1 | Sites outside Essex + Hudson: reject, or allow with global data (Overture + GLO-30)? | reject with `out_of_coverage` |
+| 1 | Sites outside Essex + Hudson: reject, or allow with global data (Overture + GLO-30)? Evidence (`docs/research/njit-studio-sites.md`): regular-semester sites found are all in Newark / Jersey City; abroad studios are summer-only. | reject with `out_of_coverage` |
 | 2 | Default export unit | ft |
 | 3 | Does the student also mark a site lot inside the analysis area (draw or click parcels)? | optional `site` polygon; diagrams highlight it |
 | 4 | Auth: library and sign-up rule (any email, or `@njit.edu` only)? | fastapi-users, email + password (argon2), email verification, any email |
@@ -605,7 +628,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 7 | Newark-area zoning source and per-municipality coverage | NJGIN Municipal Zoning; missing → `partial` |
 | 8 | NJ Transit GTFS license terms allow our use? | fall back to OSM stops |
 | 9 | Traffic-volume coverage on local streets | road-class weights where no count exists, marked estimated |
-| 10 | LiDAR heights v1 or v2 | rule in §14 |
+| 10 | LiDAR heights v1 or v2 | **resolved by the §14 rule: Phase 3** |
 | 11 | Contour interval | 1 m / 2 ft, major every 5th |
 | 12 | The 3 style presets: names and look | Chris designs them in Phase 3 |
 | 13 | A1 targets | 50% activation, 30% retention |
@@ -617,3 +640,4 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 19 | Postgres row-level security as a second isolation layer? | no in v1; scoped queries + tests |
 | 20 | Downloads: publish the S3 endpoint (behind TLS) so signed links work in the browser, or stream files through the API? | decide in Phase 2; S3 stays internal until then |
 | 21 | Replace ARQ + Redis with a Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED` on `runs`)? Job state would *be* run state: enqueue joins the hold transaction, and orphaned or lost jobs disappear as failure modes. ARQ is in maintenance mode. | keep ARQ (brief); revisit before Phase 2 |
+| 22 | M3 reads every row's geometry and filters near the site in Python (core DuckDB has no geometry functions, and runs need no extensions). Fast on the golden snapshot (0.3 s); is it fast enough on the full Essex + Hudson snapshot? | measure when that snapshot is built; if slow, snapshot format 2 adds bbox columns for row-group pruning |

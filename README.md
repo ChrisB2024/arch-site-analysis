@@ -39,7 +39,7 @@ make smoke        # GET /health/ready through the published port
 pnpm dev          # web app on http://localhost:3000
 ```
 
-`make help` lists every target.
+`make help` lists every target. Step-by-step guide, with expected output and troubleshooting: [docs/running-locally.md](docs/running-locally.md).
 
 ## Security defaults
 

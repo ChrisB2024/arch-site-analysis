@@ -1,5 +1,5 @@
 # Day-to-day commands. `make check` runs the same gates as CI, minus the Docker stack.
-.PHONY: help env setup lint fmt test typecheck audit check up down logs ps smoke spec-pdf
+.PHONY: help env setup lint fmt test golden-update typecheck audit check up down logs ps smoke spec-pdf
 
 help:
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -22,6 +22,10 @@ fmt: ## auto-fix lint and formatting
 
 test: ## Python tests
 	uv run pytest
+
+golden-update: ## re-record the golden site's expected output; review the diff
+	GOLDEN_UPDATE=1 uv run pytest packages/sitekit/tests/test_golden.py
+	git diff --stat -- packages/sitekit/tests/golden
 
 typecheck: ## web typecheck
 	pnpm --filter web typecheck

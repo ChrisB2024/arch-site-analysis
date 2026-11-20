@@ -3,7 +3,14 @@ name = "sitekit"
 version = "0.1.0"
 description = "Site analysis pipeline: polygon in, CAD files and diagrams out (spec §8)."
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "duckdb>=2.0.0",
+    "ezdxf>=1.4.5",
+    "pyproj>=3.8.0",
+    "rasterio>=1.5.2",
+    "rhino3dm>=8.35.0",
+    "shapely>=2.2.0",
+]
 
 [project.scripts]
 sitekit = "sitekit.cli:main"

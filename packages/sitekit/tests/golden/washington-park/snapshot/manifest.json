@@ -1,0 +1,146 @@
+{
+ "built": "2026-11-07",
+ "format": 1,
+ "layers": {
+  "buildings": {
+   "bytes": 68755,
+   "file": "buildings.parquet",
+   "files_read": 1,
+   "rows": 454,
+   "sha256": "becfb6a06502bae0d14f75363973dd7337b3f035cda7973799a0ac7b1e0f25b0",
+   "source": "overture-buildings",
+   "source_datasets": [
+    "Microsoft ML Buildings",
+    "OpenStreetMap"
+   ]
+  },
+  "coverage": {
+   "bytes": 86182,
+   "counties": [
+    "Essex County",
+    "Hudson County"
+   ],
+   "file": "coverage.geojson",
+   "sha256": "db254d8f1e743c35b879c0ddeae99db5f87bb87fe3aeaa96564c10b4eb722600",
+   "source": "tiger-counties"
+  },
+  "dem": {
+   "bytes": 3077135,
+   "crs": "EPSG:26918",
+   "file": "dem.tif",
+   "published": [
+    "2026-09-17"
+   ],
+   "sha256": "81141027408c12c6a19fac717ea4a93ebb0140cc3afc12838bcda269ccbdbf8f",
+   "shape": [
+    1250,
+    1062
+   ],
+   "source": "usgs-3dep-1m",
+   "tiles": [
+    "USGS_1M_18_x56y451_NJ_NE6County_B23.tif",
+    "USGS_1M_18_x56y452_NJ_NE6County_B23.tif",
+    "USGS_1M_18_x57y451_NJ_NE6County_B23.tif",
+    "USGS_1M_18_x57y452_NJ_NE6County_B23.tif"
+   ],
+   "vertical_datum": "NAVD88 (meters)"
+  },
+  "parcels": {
+   "bytes": 86762,
+   "fields": [
+    "PAMS_PIN",
+    "PCL_MUN",
+    "MUN_NAME",
+    "PCLBLOCK",
+    "PCLLOT",
+    "PCLQCODE",
+    "PROP_CLASS",
+    "PROP_USE",
+    "PROP_LOC",
+    "FAC_NAME",
+    "BLDG_CLASS",
+    "BLDG_DESC",
+    "LAND_DESC",
+    "CALC_ACRE",
+    "LAND_VAL",
+    "IMPRVT_VAL",
+    "NET_VALUE",
+    "YR_CONSTR",
+    "DWELL",
+    "COMM_DWELL",
+    "SALE_PRICE",
+    "DEED_DATE"
+   ],
+   "file": "parcels.parquet",
+   "rows": 910,
+   "sha256": "e22eb4a7cc00d7921eeae13598443fcf9eb4a7c93db84435c7aca65267adbb7d",
+   "source": "nj-modiv-parcels"
+  },
+  "roads": {
+   "bytes": 101828,
+   "file": "roads.parquet",
+   "files_read": 2,
+   "rows": 954,
+   "sha256": "e618348615195f1c74ec0272dc5fc81f580e7639423500256387d1e7bd321a25",
+   "source": "overture-transportation",
+   "source_datasets": [
+    "OpenStreetMap",
+    "TomTom"
+   ]
+  }
+ },
+ "name": "golden-washington-park",
+ "region": {
+  "bbox_wgs84": [
+   -74.179997,
+   40.737595,
+   -74.167566,
+   40.748754
+  ],
+  "boundary_sha256": "84f86fd01acf0b22b7e7deadb6c7d4179630522e468f1638c81045872a7c2421",
+  "margin_m": 100
+ },
+ "sources": {
+  "nj-modiv-parcels": {
+   "attribution": "NJ Office of GIS (NJOGIS); county tax boards; NJ Division of Taxation",
+   "id": "nj-modiv-parcels",
+   "license": "NJOGIS terms (see spec \u00a716)",
+   "name": "NJ Parcels and MOD-IV Composite",
+   "url": "https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/Parcels_Composite_NJ_WM/FeatureServer/0",
+   "version": "2026-08-18"
+  },
+  "overture-buildings": {
+   "attribution": "\u00a9 Overture Maps Foundation; Microsoft ML Buildings; \u00a9 OpenStreetMap contributors",
+   "id": "overture-buildings",
+   "license": "ODbL-1.0",
+   "name": "Overture Maps buildings",
+   "url": "https://stac.overturemaps.org/2026-10-21.0/buildings/building/collection.json",
+   "version": "2026-10-21.0"
+  },
+  "overture-transportation": {
+   "attribution": "\u00a9 Overture Maps Foundation; \u00a9 OpenStreetMap contributors; TomTom",
+   "id": "overture-transportation",
+   "license": "ODbL-1.0",
+   "name": "Overture Maps transportation segments",
+   "url": "https://stac.overturemaps.org/2026-10-21.0/transportation/segment/collection.json",
+   "version": "2026-10-21.0"
+  },
+  "tiger-counties": {
+   "attribution": "U.S. Census Bureau, TIGER/Line",
+   "id": "tiger-counties",
+   "license": "public domain",
+   "name": "US Census TIGERweb counties",
+   "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1",
+   "version": "TIGERweb current, retrieved 2026-11-07"
+  },
+  "usgs-3dep-1m": {
+   "attribution": "U.S. Geological Survey, 3D Elevation Program",
+   "id": "usgs-3dep-1m",
+   "license": "public domain",
+   "name": "USGS 3D Elevation Program, 1 m DEM",
+   "url": "https://tnmaccess.nationalmap.gov/api/v1/products",
+   "version": "NJ_NE6County_B23"
+  }
+ },
+ "version": "2026.11"
+}

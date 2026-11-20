@@ -1,0 +1,903 @@
+{
+ "3dm": {
+  "all_layers": [
+   "Buildings",
+   "Buildings::Footprints",
+   "Buildings::Massing",
+   "Buildings::Massing (estimated)",
+   "Field",
+   "Field::Activity",
+   "Field::Attitudes",
+   "Field::Sensory",
+   "Field::Utilities",
+   "Meta",
+   "Meta::Attribution",
+   "Meta::Origin",
+   "Parcels",
+   "Parcels::Labels",
+   "Parcels::Lines",
+   "Roads",
+   "Roads::Centerlines",
+   "Roads::Edges",
+   "Site",
+   "Site::Boundary",
+   "Site::Lot",
+   "Terrain",
+   "Terrain::Contours",
+   "Terrain::Contours::Major",
+   "Terrain::Contours::Minor",
+   "Terrain::Mesh"
+  ],
+  "anchor": [
+   -74.1732475,
+   40.7438472
+  ],
+  "layers": {
+   "Buildings::Footprints": {
+    "entities": 250,
+    "max": [
+     1112.549,
+     1340.512,
+     82.536
+    ],
+    "mean": [
+     -51.079,
+     -170.031,
+     40.989
+    ],
+    "min": [
+     -1410.325,
+     -1840.554,
+     25.469
+    ],
+    "samples": [
+     [
+      586.581,
+      -1069.262,
+      32.68
+     ],
+     [
+      533.881,
+      -1050.82,
+      32.68
+     ],
+     [
+      490.883,
+      -1035.745,
+      32.68
+     ]
+    ],
+    "vertices": 2177
+   },
+   "Buildings::Massing": {
+    "entities": 192,
+    "max": [
+     1112.549,
+     1340.512,
+     343.307
+    ],
+    "mean": [
+     -41.758,
+     -187.941,
+     60.344
+    ],
+    "min": [
+     -1410.325,
+     -1840.554,
+     26.906
+    ],
+    "samples": [
+     [
+      490.883,
+      -1069.262,
+      32.68
+     ],
+     [
+      592.274,
+      -1019.56,
+      64.177
+     ],
+     [
+      228.806,
+      -1562.605,
+      32.782
+     ]
+    ],
+    "vertices": 384
+   },
+   "Buildings::Massing (estimated)": {
+    "entities": 57,
+    "max": [
+     1024.354,
+     871.975,
+     126.709
+    ],
+    "mean": [
+     16.027,
+     -435.513,
+     60.129
+    ],
+    "min": [
+     -1173.074,
+     -1826.453,
+     25.469
+    ],
+    "samples": [
+     [
+      40.768,
+      -9.58,
+      35.003
+     ],
+     [
+      95.883,
+      28.481,
+      70.82
+     ],
+     [
+      47.612,
+      -1637.93,
+      29.091
+     ]
+    ],
+    "vertices": 114
+   },
+   "Meta::Attribution": {
+    "entities": 5,
+    "max": [
+     -1440.879,
+     -2033.154,
+     0.0
+    ],
+    "mean": [
+     -1440.879,
+     -2161.554,
+     0.0
+    ],
+    "min": [
+     -1440.879,
+     -2289.954,
+     0.0
+    ],
+    "samples": [
+     [
+      -1440.879,
+      -2033.154,
+      0.0
+     ],
+     [
+      -1440.879,
+      -2097.354,
+      0.0
+     ],
+     [
+      -1440.879,
+      -2161.554,
+      0.0
+     ]
+    ],
+    "vertices": 5
+   },
+   "Meta::Origin": {
+    "entities": 3,
+    "max": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "mean": [
+     -960.586,
+     -1291.236,
+     0.0
+    ],
+    "min": [
+     -1440.879,
+     -1968.954,
+     0.0
+    ],
+    "samples": [
+     [
+      -1440.879,
+      -1904.754,
+      0.0
+     ],
+     [
+      -1440.879,
+      -1968.954,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "vertices": 3
+   },
+   "Parcels::Labels": {
+    "entities": 552,
+    "max": [
+     1161.435,
+     1361.125,
+     0.0
+    ],
+    "mean": [
+     0.741,
+     -37.064,
+     0.0
+    ],
+    "min": [
+     -1380.089,
+     -1765.933,
+     0.0
+    ],
+    "samples": [
+     [
+      1161.435,
+      -439.731,
+      0.0
+     ],
+     [
+      741.294,
+      -810.756,
+      0.0
+     ],
+     [
+      628.59,
+      -1147.421,
+      0.0
+     ]
+    ],
+    "vertices": 552
+   },
+   "Parcels::Lines": {
+    "entities": 553,
+    "max": [
+     1166.365,
+     1369.439,
+     0.0
+    ],
+    "mean": [
+     5.155,
+     14.377,
+     0.0
+    ],
+    "min": [
+     -1440.879,
+     -1840.554,
+     0.0
+    ],
+    "samples": [
+     [
+      1156.142,
+      -418.038,
+      0.0
+     ],
+     [
+      1156.834,
+      -417.887,
+      0.0
+     ],
+     [
+      1166.365,
+      -461.424,
+      0.0
+     ]
+    ],
+    "vertices": 3848
+   },
+   "Roads::Centerlines": {
+    "entities": 374,
+    "max": [
+     1182.297,
+     1353.432,
+     0.0
+    ],
+    "mean": [
+     -7.18,
+     0.028,
+     0.0
+    ],
+    "min": [
+     -1423.921,
+     -1829.888,
+     0.0
+    ],
+    "samples": [
+     [
+      430.128,
+      907.884,
+      0.0
+     ],
+     [
+      437.461,
+      930.558,
+      0.0
+     ],
+     [
+      -75.909,
+      351.929,
+      0.0
+     ]
+    ],
+    "vertices": 1891
+   },
+   "Roads::Edges": {
+    "entities": 54,
+    "max": [
+     1156.627,
+     1355.676,
+     0.0
+    ],
+    "mean": [
+     -19.482,
+     167.524,
+     0.0
+    ],
+    "min": [
+     -1429.406,
+     -1827.897,
+     0.0
+    ],
+    "samples": [
+     [
+      -848.458,
+      -423.002,
+      0.0
+     ],
+     [
+      -848.343,
+      -422.726,
+      0.0
+     ],
+     [
+      -839.816,
+      -403.15,
+      0.0
+     ]
+    ],
+    "vertices": 1942
+   },
+   "Site::Boundary": {
+    "entities": 1,
+    "max": [
+     1191.549,
+     1369.439,
+     0.0
+    ],
+    "mean": [
+     -24.174,
+     -331.581,
+     0.0
+    ],
+    "min": [
+     -1440.879,
+     -1840.554,
+     0.0
+    ],
+    "samples": [
+     [
+      369.629,
+      -1840.554,
+      0.0
+     ],
+     [
+      -57.913,
+      -1659.413,
+      0.0
+     ],
+     [
+      263.114,
+      -901.129,
+      0.0
+     ]
+    ],
+    "vertices": 20
+   },
+   "Terrain::Contours::Major": {
+    "entities": 48,
+    "max": [
+     1093.714,
+     1350.456,
+     80.0
+    ],
+    "mean": [
+     -88.057,
+     123.94,
+     47.474
+    ],
+    "min": [
+     -1350.728,
+     -1714.026,
+     30.0
+    ],
+    "samples": [
+     [
+      125.384,
+      -1226.45,
+      30.0
+     ],
+     [
+      126.312,
+      -1229.577,
+      30.0
+     ],
+     [
+      129.593,
+      -1239.255,
+      30.0
+     ]
+    ],
+    "vertices": 2795
+   },
+   "Terrain::Contours::Minor": {
+    "entities": 132,
+    "max": [
+     1142.608,
+     1364.4,
+     84.0
+    ],
+    "mean": [
+     -167.462,
+     46.81,
+     46.525
+    ],
+    "min": [
+     -1415.318,
+     -1788.058,
+     28.0
+    ],
+    "samples": [
+     [
+      110.827,
+      -1260.84,
+      28.0
+     ],
+     [
+      110.272,
+      -1264.764,
+      28.0
+     ],
+     [
+      107.999,
+      -1274.606,
+      28.0
+     ]
+    ],
+    "vertices": 11219
+   },
+   "Terrain::Mesh": {
+    "entities": 1,
+    "max": [
+     1191.549,
+     1369.439,
+     85.968
+    ],
+    "mean": [
+     -124.665,
+     -235.558,
+     56.299
+    ],
+    "min": [
+     -1440.879,
+     -1840.554,
+     26.631
+    ],
+    "samples": [
+     [
+      -1440.879,
+      -1840.554,
+      26.631
+     ],
+     [
+      1191.549,
+      1369.439,
+      85.968
+     ]
+    ],
+    "vertices": 2
+   }
+  },
+  "mesh": {
+   "faces": 193195,
+   "vertices": 97621
+  },
+  "metadata": {
+   "archimap_attribution": "Data: © Overture Maps Foundation; Microsoft ML Buildings; © OpenStreetMap contributors; TomTom; NJ Office of GIS (NJOGIS); county tax boards; NJ Division of Taxation; U.S. Geological Survey, 3D Elevation Program.",
+   "archimap_crs": "EPSG:32618",
+   "archimap_licenses": "Licenses: Overture Maps buildings 2026-10-21.0: ODbL-1.0; Overture Maps transportation segments 2026-10-21.0: ODbL-1.0; NJ Parcels and MOD-IV Composite 2026-08-18: NJOGIS terms (see spec §16); USGS 3D Elevation Program, 1 m DEM NJ_NE6County_B23: public domain. Contains data available under the Open Database License (ODbL) 1.0.",
+   "archimap_origin_easting_m": "569800",
+   "archimap_origin_lat": "40.7438472",
+   "archimap_origin_lon": "-74.1732475",
+   "archimap_origin_northing_m": "4510651",
+   "archimap_run_id": "golden",
+   "archimap_snapshot": "golden-washington-park@2026.11",
+   "archimap_unit": "ft"
+  },
+  "solids": {
+   "count": 249,
+   "solid": 249,
+   "volume_box_max_z": 343.307
+  },
+  "unit": "Feet"
+ },
+ "dxf": {
+  "insunits": 2,
+  "layers": {
+   "BLDG-FOOTPRINT": {
+    "entities": 250,
+    "max": [
+     1112.549,
+     1340.512,
+     0
+    ],
+    "mean": [
+     -53.776,
+     -160.475,
+     0.0
+    ],
+    "min": [
+     -1410.325,
+     -1840.554,
+     0
+    ],
+    "samples": [
+     [
+      586.581,
+      -1069.262,
+      0
+     ],
+     [
+      533.881,
+      -1050.82,
+      0
+     ],
+     [
+      490.883,
+      -1035.745,
+      0
+     ]
+    ],
+    "vertices": 1927
+   },
+   "META-ATTRIBUTION": {
+    "entities": 5,
+    "max": [
+     -1440.879,
+     -1973.234
+    ],
+    "mean": [
+     -1440.879,
+     -2041.714
+    ],
+    "min": [
+     -1440.879,
+     -2110.194
+    ],
+    "samples": [
+     [
+      -1440.879,
+      -1973.234
+     ],
+     [
+      -1440.879,
+      -2007.474
+     ],
+     [
+      -1440.879,
+      -2041.714
+     ]
+    ],
+    "vertices": 5
+   },
+   "META-ORIGIN": {
+    "entities": 4,
+    "max": [
+     21.4,
+     21.4
+    ],
+    "mean": [
+     -480.293,
+     -640.625
+    ],
+    "min": [
+     -1440.879,
+     -1938.994
+    ],
+    "samples": [
+     [
+      -1440.879,
+      -1904.754
+     ],
+     [
+      -1440.879,
+      -1938.994
+     ],
+     [
+      -21.4,
+      0.0
+     ]
+    ],
+    "vertices": 6
+   },
+   "PARCEL": {
+    "entities": 553,
+    "max": [
+     1166.365,
+     1369.439,
+     0
+    ],
+    "mean": [
+     5.21,
+     22.685,
+     0.0
+    ],
+    "min": [
+     -1440.879,
+     -1840.554,
+     0
+    ],
+    "samples": [
+     [
+      1156.142,
+      -418.038,
+      0
+     ],
+     [
+      1156.834,
+      -417.887,
+      0
+     ],
+     [
+      1166.365,
+      -461.424,
+      0
+     ]
+    ],
+    "vertices": 3295
+   },
+   "PARCEL-LABEL": {
+    "entities": 552,
+    "max": [
+     1161.435,
+     1361.125
+    ],
+    "mean": [
+     0.741,
+     -37.064
+    ],
+    "min": [
+     -1380.089,
+     -1765.933
+    ],
+    "samples": [
+     [
+      1161.435,
+      -439.731
+     ],
+     [
+      741.294,
+      -810.756
+     ],
+     [
+      628.59,
+      -1147.421
+     ]
+    ],
+    "vertices": 552
+   },
+   "ROAD-CENTERLINE": {
+    "entities": 374,
+    "max": [
+     1182.297,
+     1353.432,
+     0
+    ],
+    "mean": [
+     -7.18,
+     0.028,
+     0.0
+    ],
+    "min": [
+     -1423.921,
+     -1829.888,
+     0
+    ],
+    "samples": [
+     [
+      430.128,
+      907.884,
+      0
+     ],
+     [
+      437.461,
+      930.558,
+      0
+     ],
+     [
+      -75.909,
+      351.929,
+      0
+     ]
+    ],
+    "vertices": 1891
+   },
+   "ROAD-EDGE": {
+    "entities": 54,
+    "max": [
+     1156.627,
+     1355.676,
+     0
+    ],
+    "mean": [
+     -18.155,
+     167.807,
+     0.0
+    ],
+    "min": [
+     -1429.406,
+     -1827.897,
+     0
+    ],
+    "samples": [
+     [
+      -848.458,
+      -423.002,
+      0
+     ],
+     [
+      -848.343,
+      -422.726,
+      0
+     ],
+     [
+      -839.816,
+      -403.15,
+      0
+     ]
+    ],
+    "vertices": 1888
+   },
+   "SITE-BOUNDARY": {
+    "entities": 1,
+    "max": [
+     1191.549,
+     1369.439,
+     0
+    ],
+    "mean": [
+     -44.9,
+     -252.161,
+     0.0
+    ],
+    "min": [
+     -1440.879,
+     -1840.554,
+     0
+    ],
+    "samples": [
+     [
+      369.629,
+      -1840.554,
+      0
+     ],
+     [
+      -57.913,
+      -1659.413,
+      0
+     ],
+     [
+      263.114,
+      -901.129,
+      0
+     ]
+    ],
+    "vertices": 19
+   },
+   "TOPO-MAJOR": {
+    "entities": 48,
+    "max": [
+     1093.714,
+     1350.456,
+     80.0
+    ],
+    "mean": [
+     -88.057,
+     123.94,
+     47.474
+    ],
+    "min": [
+     -1350.728,
+     -1714.026,
+     30.0
+    ],
+    "samples": [
+     [
+      125.384,
+      -1226.45,
+      30.0
+     ],
+     [
+      126.312,
+      -1229.577,
+      30.0
+     ],
+     [
+      129.593,
+      -1239.255,
+      30.0
+     ]
+    ],
+    "vertices": 2795
+   },
+   "TOPO-MINOR": {
+    "entities": 132,
+    "max": [
+     1142.608,
+     1364.4,
+     84.0
+    ],
+    "mean": [
+     -167.462,
+     46.81,
+     46.525
+    ],
+    "min": [
+     -1415.318,
+     -1788.058,
+     28.0
+    ],
+    "samples": [
+     [
+      110.827,
+      -1260.84,
+      28.0
+     ],
+     [
+      110.272,
+      -1264.764,
+      28.0
+     ],
+     [
+      107.999,
+      -1274.606,
+      28.0
+     ]
+    ],
+    "vertices": 11219
+   }
+  },
+  "metadata": {
+   "archimap_attribution": "Data: © Overture Maps Foundation; Microsoft ML Buildings; © OpenStreetMap contributors; TomTom; NJ Office of GIS (NJOGIS); county tax boards; NJ Division of Taxation; U.S. Geological Survey, 3D Elevation Program.",
+   "archimap_crs": "EPSG:32618",
+   "archimap_licenses": "Licenses: Overture Maps buildings 2026-10-21.0: ODbL-1.0; Overture Maps transportation segments 2026-10-21.0: ODbL-1.0; NJ Parcels and MOD-IV Composite 2026-08-18: NJOGIS terms (see spec §16); USGS 3D Elevation Program, 1 m DEM NJ_NE6County_B23: public domain. Contains data available under the Open Database License (ODbL) 1.0.",
+   "archimap_origin_easting_m": "569800",
+   "archimap_origin_lat": "40.7438472",
+   "archimap_origin_lon": "-74.1732475",
+   "archimap_origin_northing_m": "4510651",
+   "archimap_run_id": "golden",
+   "archimap_snapshot": "golden-washington-park@2026.11",
+   "archimap_unit": "ft"
+  }
+ },
+ "missing": [],
+ "stats": {
+  "buildings_underground_skipped": 0,
+  "contour_interval_m": 0.6096,
+  "dropped": {
+   "buildings": 0,
+   "parcels": 0,
+   "roads": 0
+  },
+  "height_sources": {
+   "area_median": 28,
+   "class_median": 29,
+   "floors": 119,
+   "measured": 71
+  },
+  "heights_estimated": 57,
+  "road_width_sources": {
+   "class_default": 180
+  }
+ },
+ "status": "succeeded"
+}
