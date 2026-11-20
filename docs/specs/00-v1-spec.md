@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-49); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -345,7 +345,7 @@ There is no job message. A worker claims a `queued` row from `runs` (§4.1) and 
 | — | `Meta::Credit` | the 3DM's one visible credit line |
 | `FIELD-ACTIVITY`, `-ATTITUDES`, `-SENSORY`, `-UTILITIES` | `Field::Activity`, … | empty field-only layers (§16-18) |
 
-Diagram SVGs use one group per symbol type: `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. The student can then redraw over each group separately.
+Diagram SVGs use one group per symbol type: `FIG-VOID`, `FIG-SOLID`, `CIRC-VEHICULAR`, `CIRC-PEDESTRIAN`, `CIRC-TRANSIT`, `CLIM-SUNPATH`, `CLIM-SHADOW-<date>-<time>`, `CLIM-WINDROSE`, `ZONE-<district>`, `USE-<class>`. Every diagram also has the base groups `SITE-LOT` (if a lot was given) and `SITE-BOUNDARY`, named like their DXF layers. The student can then redraw over each group separately.
 
 ---
 
@@ -373,6 +373,38 @@ Drawing an outline is the hard way to say where a site is. A student can instead
 - The route proposes; `POST /projects` still decides. The student may drag the proposed boundary's corners before saving, and what they save is validated again like any other input.
 - **Where it runs:** the lots are held in the API's memory, read from the snapshot at start-up (§16-35).
 - **In the web app** the student picks how much to include around the lot: 250, 500 or 1,000 ft (§16-36).
+
+### 5.7 Diagrams (Phase 3)
+
+A **diagram** is a list of **groups**, drawn back to front. A group is one symbol type:
+
+| Field | Meaning |
+|---|---|
+| `id` | the SVG group's name (§5.5), capitals, digits and hyphens |
+| `role` | what a preset styles. The roles are a fixed list, and every preset styles every role, so a group without a style can't exist |
+| `shapes` | geometry in local meters on the 1 mm grid, inside the boundary (T3) |
+| `estimated` | true when the shapes come from an estimate (P2) |
+
+- **M5 never sees the preset.** It decides what is drawn; the sheet writer (M6) applies the preset, which decides how. A preset can therefore change a color or a line weight, never a shape.
+- **P4.** A diagram holds conditions only. The group ids a diagram may use are listed here; anything else fails its tests.
+- **T1.** Shapes are normalized and sorted by their bounding box (`minx, miny, maxx, maxy`), so the order buildings arrive in never changes the diagram. Two shapes with the same box are ordered by their geometry's bytes (WKB).
+- **T3 has one implementation.** M5 doesn't clip. M4 hands it buildings already clipped to the boundary; a shape that leaves the boundary is refused, never trimmed.
+
+**Solid–void** (`solid_void`). Groups, back to front:
+
+| Group | Role | Shapes |
+|---|---|---|
+| `FIG-VOID` | `void` | the boundary minus the solids |
+| `FIG-SOLID` | `solid` | the model's buildings, merged where they touch or overlap: one polygon per connected mass |
+| `SITE-LOT` | `lot` | the site lot's outline; the group is left out when the run has no lot |
+| `SITE-BOUNDARY` | `boundary` | the analysis area's outline |
+
+- **Solids and void tile the boundary:** together they cover it exactly and they never overlap (to the 1 mm grid). A preset can then draw either one dark.
+- **A courtyard is void.** A hole in a building stays a hole in its solid.
+- **Buildings only (default, §16-47).** Tree canopy is not drawn: no snapshot has it.
+- **Touching means touching (default, §16-48).** Buildings merge only where their footprints share an edge or overlap. A gap in the data, however small, stays a gap: nothing is repaired.
+- Underground buildings are already left out of the model (M4). Building parts above ground level, such as skybridges, count as solid (default, §16-49).
+- No estimates: footprints are data, and heights aren't used.
 
 ---
 
@@ -533,8 +565,8 @@ Each module is a black box: callers depend only on its inputs and outputs.
 | **M2 `sitekit.sources`** | region, version | snapshot files + manifest; `SourceRef`s | every read goes through the manifest; no network at run time | HTTPS only, host allowlist, sha256, size caps |
 | **M3 `sitekit.layers`** | snapshot, `Site` | `LayerSet` (local frame, layers, terrain, sources) + `missing[]` + dropped counts | T2, T3 (roads, terrain: read area); stable order; site outside the snapshot → `out_of_snapshot` | data geometry gets M1's checks; failures dropped and counted, never repaired |
 | **M4 `sitekit.build`** | `LayerSet` | `SiteModel` | buildings sit on terrain; every building has `height_source` | — |
-| **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, preset | `DiagramSet` (groups per symbol type) | P4; field layers empty | — |
-| **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources) | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
+| **M5 `sitekit.diagrams`** (Ph 3) | `SiteModel`, the diagrams asked for | `DiagramSet` (§5.7: groups per symbol type) | P4; T1; never sees the preset; field layers empty | — |
+| **M6 `sitekit.writers`** | model + `ExportMeta` (unit, CRS, origin, sources); for sheets (Ph 3), a `DiagramSet` + preset | bytes per format | refuses to write without sources / metadata | escapes all text; no scripts, external refs or XREFs |
 | **M7 `sitekit.pipeline`** | `Site`, options, snapshot | `ExportBundle` / `PipelineError` | T1; required vs optional layers; progress callback | — |
 | **M8 `services/api`** | HTTP; the snapshot (`SNAPSHOT_DIR`: mounted locally, fetched from the bucket hosted, §7), for the data area and the lots | JSON; `queued` run rows | S1–S6; quota hold; idempotency keys | the main attack surface |
 | **M9 `services/worker`** | a claimed `runs` row; the snapshot, as M8 | files in SeaweedFS; run row updates | claim with attempt bump; heartbeat; atomic commit; 300 s limit | no access to `users` |
@@ -632,6 +664,7 @@ browser ──poll─────▶ api ──presign──▶ browser ──si
 | | Quota: 10 concurrent submits with 1 credit → exactly 1 run; a failed run frees its credit; expired still counts | every push |
 | | Writers: refuse without sources; escaping (`<script>`, `../`, DXF control codes in names) | every push |
 | | Build: height chain, width chain, contour interval by unit, sliver removal | every push |
+| | Diagrams (Ph 3), solid–void: solids and void tile the boundary; touching buildings merge; courtyards stay void; group names and order; building order doesn't matter; 1 mm grid, inside the boundary | every push |
 | | Lots: address search (ranges, renamed streets, town / zip noise, near misses); map view and its cap; outlines (one lot, several, not touching, clipped at the data-area edge, over the plan); only the four S10 fields are exposed | every push |
 | **Property-based** (hypothesis) | random valid polygons in coverage → valid output inside boundary; random garbage → 422 code, never an exception | every push |
 | **Golden** (Phase 1+) | fixed site near NJIT + small frozen snapshot subset, both committed → re-open DXF/3DM; compare layers, entity counts, bboxes, sample coordinates (1 mm), units, origin, attribution. Not byte equality (file timestamps). Goldens change only via `make golden-update` + reviewed diff | every push |
@@ -681,6 +714,10 @@ Don't start the next phase until the current phase's tests pass.
 
 **Result (2026-11-07):** in the golden snapshot, 162 of 454 Overture buildings (36%) have a height, and 269 (59%) have neither height nor floors. **LiDAR heights move into Phase 3.** Meanwhile, the height chain adds MOD-IV stories (`BLDG_DESC`) after Overture floors.
 
+**Phase 3 order (2026-11-16).** Solid–void is built first. It needs no new data, and it brings the whole sheet pipeline into existence: M5, the SVG/PNG/PDF writers, one preset, the run options and the web controls. The order of the other pieces (zoning + uses, circulation, climate, LiDAR heights, field-only layers) is not decided yet.
+
+**Assumption A2.** Solid–void is a diagram students have to produce for reviews, so shipping it first is useful on its own. Not validated: we don't know which diagram the first student tester needs next, or what they draw it in (Chris's call, 2026-11-16). The first student who downloads a solid–void sheet tells us; if they need a different diagram first, that one moves up.
+
 ---
 
 ## 15. Who builds what
@@ -694,6 +731,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | Quota hold transaction (§6.2) | writers (M6) |
 | Worker claim / heartbeat / commit with attempt token | web UI wiring (M12) |
 | Pipeline orchestration (M7): written by the agent at Chris's request (2026-11-10); Chris reviews it and explains it back before merge | compose, CI, Alembic setup |
+| Diagram rules (M5, §5.7), from a scaffold with failing tests (Chris, 2026-11-16) | sheet writers: SVG, PNG, PDF (M6) |
 | | Brief-guided analysis (§17): written by the agent (Chris, 2026-11-11); Chris reviews it and explains it back before merge |
 | | Lots (M13, §5.6): written by the agent (Chris, 2026-11-12) |
 
@@ -749,6 +787,9 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 44 | §5.6: the lot picker lists each condominium unit as its own lot, with a small outline inside the building's lot (§7). Merge the units as M3 does, so clicking a condo building picks the whole lot? | not yet: exports merge them. Merge in M13 next |
 | 45 | 3DM draped lines: a bridge's or tunnel's centerline and road edge follow the ground under it (a bridge dips into the river valley), since decks aren't modeled | accept for v1 |
 | 46 | Address search across towns: the first test's "101 Warren St" found Harrison's lot first (no Newark lot has that number; Newark's "90-102 Warren St" came second). The result list shows the town. Rank by distance to the map view, or ask when an address matches in two towns? | none yet: ask the student which site they meant, then decide |
+| 47 | Solid–void: the taxonomy research lists "buildings + tree canopy". Draw canopy? No snapshot has a canopy source. | buildings only |
+| 48 | Solid–void: neighbors drawn with a few centimeters between them stay separate solids with a hairline of void. Close gaps under some width so a row of houses reads as one block? | no: merge only footprints that touch or overlap |
+| 49 | Solid–void: a skybridge or another part that floats above the ground is drawn as solid, though you can walk under it. Leave these out, or put them in their own group? | solid |
 
 ---
 

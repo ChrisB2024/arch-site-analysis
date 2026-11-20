@@ -10,6 +10,7 @@
   - the quota hold transaction
   - worker claim/heartbeat/commit
   - pipeline orchestration
+  - the diagram rules (M5, spec §5.7)
 
   For those, scaffold signatures, TODOs and failing tests; don't write the logic. Before merging anything, Chris explains the code back.
 - **Invariants and impossible states** (spec §3, §4.2) are enforced by structure (DB constraints, required arguments, conditional updates), not by remembering to check.
