@@ -6,6 +6,8 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "duckdb>=2.0.0",
     "ezdxf>=1.4.5",
+    "matplotlib>=3.10",
+    "pypdf>=5",
     "pyproj>=3.8.0",
     "rasterio>=1.5.2",
     "rhino3dm>=8.35.0",

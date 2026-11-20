@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-49); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-51; §5.7 sheets and presets); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -406,6 +406,25 @@ A **diagram** is a list of **groups**, drawn back to front. A group is one symbo
 - Underground buildings are already left out of the model (M4). Building parts above ground level, such as skybridges, count as solid (default, §16-49).
 - No estimates: footprints are data, and heights aren't used.
 
+**Sheets** (M6). One sheet per diagram, written as SVG, PDF and PNG from one drawing, so the three formats show the same thing. Sheets are printed as they are, at a stated scale (Chris, 2026-11-19):
+
+- **Scale.** The largest scale on the ladder at which the area fits on the largest page (default, §16-50):
+  - ft: 1" = 100'-0", 200'-0", 400'-0", 800'-0"
+  - m: 1:1000, 1:2000, 1:5000, 1:10 000
+- **Page.** At that scale, the smallest ARCH sheet that fits the area: A 9 × 12", B 12 × 18", C 18 × 24", D 24 × 36", E 36 × 48", portrait or landscape, whichever the area's shape fits first. An area that fits no ARCH E sheet even at the smallest scale fails the run with `write_failed` (default, §16-51); a run fails before anything is charged (P3).
+- **Layout.** A 1/2" margin. The drawing area has a border, and the boundary's bounding box sits centered in it with at least 1/4" clear. Under it, the footer:
+  - the diagram's title, the snapshot and the run id
+  - a scale bar and the scale in words; a north arrow pointing to true north (UTM grid north is off by about half a degree in Newark)
+  - the full attribution, licenses and origin text (P1)
+- **Groups.** Each diagram group is one named SVG group (§5.5). Groups are drawn back to front in the diagram's order, styled by the preset for their role.
+- **Text.** Data text is plain text: escaped, never read as markup or math. The font is DejaVu Sans, which ships with the drawing library, so no system font changes the output (T1). SVG text stays text, so it can be edited; the PDF embeds the font.
+- **PNG** at 200 dpi, lowered so the long side is at most 6000 px.
+- **Metadata:** the `archimap_` strings (§5.5) as JSON in the SVG's `<metadata>` description; as PDF document info entries; as PNG text chunks.
+- **B6.** No scripts, external references, embedded images or foreign objects in an SVG or PDF.
+- **Verify (§8 step 8).** SVG and PDF are re-opened: the metadata matches, and the full attribution is in the sheet's text. A PNG is re-opened, and its metadata and pixel size are checked. Its footer is drawn by the same code as the SVG and PDF, which are checked, but text in pixels can't be read back.
+
+**Presets.** A preset styles every role (§5.7): fill, stroke color and width in points, optional dash. A preset without a style for a role can't be made. Until Chris designs the three (§16-12), there is one rough preset, `plain`: black solids, white void, the site lot in red, the boundary in black and heaviest.
+
 ---
 
 ## 6. Data model
@@ -664,6 +683,7 @@ browser ──poll─────▶ api ──presign──▶ browser ──si
 | | Quota: 10 concurrent submits with 1 credit → exactly 1 run; a failed run frees its credit; expired still counts | every push |
 | | Writers: refuse without sources; escaping (`<script>`, `../`, DXF control codes in names) | every push |
 | | Build: height chain, width chain, contour interval by unit, sliver removal | every push |
+| | Sheets (Ph 3): scale ladder and page choice; drawing to scale; groups in order and styled by the preset; full credits printed; metadata in all three formats; hostile text stays text; same bytes twice; presets refuse missing roles and bad colors | every push |
 | | Diagrams (Ph 3), solid–void: solids and void tile the boundary; touching buildings merge; courtyards stay void; group names and order; building order doesn't matter; 1 mm grid, inside the boundary | every push |
 | | Lots: address search (ranges, renamed streets, town / zip noise, near misses); map view and its cap; outlines (one lot, several, not touching, clipped at the data-area edge, over the plan); only the four S10 fields are exposed | every push |
 | **Property-based** (hypothesis) | random valid polygons in coverage → valid output inside boundary; random garbage → 422 code, never an exception | every push |
@@ -752,7 +772,7 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 9 | Traffic-volume coverage on local streets | road-class weights where no count exists, marked estimated |
 | 10 | LiDAR heights v1 or v2 | **resolved by the §14 rule: Phase 3** |
 | 11 | Contour interval | 1 m / 2 ft, major every 5th |
-| 12 | The 3 style presets: names and look | Chris designs them in Phase 3 |
+| 12 | The 3 style presets: names and look | Chris designs them in Phase 3. Until then, one rough preset, `plain` (§5.7; Chris, 2026-11-19) |
 | 13 | A1 targets | 50% activation, 30% retention |
 | 14 | Where it runs for real students (VPS? reference machine for the 60 s test?) and TLS setup | **resolved 2026-11-12 (Chris): Railway + Vercel** (§2). TLS from both hosts. The 60 s test runs on the Railway worker. How-to: `docs/deploying.md` |
 | 15 | ODbL: are DXF/3DM exports Produced Works or Derivative Databases? | treat as possibly derivative: label exported data "available under ODbL" in every file |
@@ -790,6 +810,8 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 47 | Solid–void: the taxonomy research lists "buildings + tree canopy". Draw canopy? No snapshot has a canopy source. | buildings only |
 | 48 | Solid–void: neighbors drawn with a few centimeters between them stay separate solids with a hairline of void. Close gaps under some width so a row of houses reads as one block? | no: merge only footprints that touch or overlap |
 | 49 | Solid–void: a skybridge or another part that floats above the ground is drawn as solid, though you can walk under it. Leave these out, or put them in their own group? | solid |
+| 50 | Sheet scales and pages: which scales does a studio print at, and on which paper? | the §5.7 ladder (ft: 1" = 100' to 800'; m: 1:1000 to 1:10 000), ARCH A to E. **Paper resolved 2026-11-19 (Chris):** no cap; a big area prints on ARCH E at the larger scale rather than on smaller paper at a smaller one. The scales are still open |
+| 51 | An area too long for an ARCH E sheet at the smallest scale (a 1 km² strip 10 km long) | the run fails with `write_failed` |
 
 ---
 
