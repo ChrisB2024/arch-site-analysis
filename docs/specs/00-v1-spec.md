@@ -1,6 +1,6 @@
 # archiMap rebuild: v1 spec
 
-Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-51; §5.7 sheets and presets; §8 step 6 and options; 2026-11-20 sheets end to end: §5.1 `--layers` / `--style`, §5.3 diagram runs and sheet downloads, §6.1 `artifacts.layer`); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17).
+Status: **approved** by Chris 2026-11-06; amended during Phase 0 (see the last four rows of §2, and §16-20, §16-21) and Phase 1 (§7 data notes and fallback chains, §5.5 geometry by format, §8 step 4 clipping, §9 M3, §16-22) and Phase 2 (§4.1 transition function and expiry, §6.1 `missing` check, §5.4 and §9–§11 Postgres-backed queue, §5.3 auth, body cap and snapshot mount, §6.1 extra checks and auth tables, §10.3 worker column grants, §14 Phase 1 sign-off, §16-23; §5.3 run routes before Phase 3, idempotency keys, §16-34; S5 and §16-20 downloads through the API; §10.3 worker may insert `sources`; 2026-11-12 UX pass: §5.2 data area, `GET /coverage`, `GET /projects/{id}/runs`, run fields, download names; 2026-11-12 lots: §5.6, `/lots` routes, S10, M13, §16-3 resolved, §16-35 to §16-37; 2026-11-12 hosting: §2, S6, S11, S12, §10.1, §10.3, §16-14 resolved, §16-38 to §16-41; 2026-11-12 data: the hosted snapshot `newark-downtown`, fetched from the bucket, §5.2, §7, M8, M9, §10.2, §16-22, §16-35, §16-37 measured, §16-42; 2026-11-12 reaper and expiry: §4.1 rules, §10.3, §14; 2026-11-12 test suites: §12 integration and security, where each is tested; 2026-11-13: §14 Phase 2 exit; 2026-11-13 first student test: P1, §5.5 3DM credit line, lot labels, draped linework, rail and path layers, §7 condo units, §8 step 8, §16-43 to §16-46; 2026-11-13 viewer check: §5.5 opening view and Rhino 7 file format, license text without internal notes) and Phase 3 (§14 build order, assumption A2; §5.7 diagrams and solid–void, §9 M5 and M6, §15, §16-47 to §16-51; §5.7 sheets and presets; §8 step 6 and options; 2026-11-20 sheets end to end: §5.1 `--layers` / `--style`, §5.3 diagram runs and sheet downloads, §6.1 `artifacts.layer`); brief-guided analysis added as Phase 4 on 2026-11-11 (P4, §14, §15, §16-26 to §16-33, §17); 2026-11-20: §14 Phase 1 sign-off and merges; 2026-11-20 ideas: area context from live services and a phone flow, as Phases 5 and 6 (§1, §14, §16-52 to §16-58, §18).
 Inputs: `brief.md`, `docs/research/masslabs-teardown.md`, `docs/research/ny-nj-sources.md`, `docs/research/site-analysis-taxonomy.md`, `docs/research/brief-guided-analysis-framework.md`.
 
 Rule for everything below: anything unresolved lives in §16 Open questions. Where a default was needed to keep going, it is marked **(default, §16-n)**.
@@ -40,11 +40,11 @@ What one run gives the student:
 - **Area:** up to 1 km² per run (plan stub).
 - **Out of scope for v1:**
   - payments (plans are stubbed)
-  - views, noise, demographics, landmarks, travel times
+  - views, noise, demographics, landmarks, travel times (planned for Phase 5, §18.1)
   - LiDAR heights (see the decision rule in §14)
   - renders, AI narrative
   - Globee, Colorgram, LaserFish
-  - mobile
+  - mobile (a phone flow is planned as Phase 6, §18.3)
   - SKP / RVT / STL export
 
 ---
@@ -739,11 +739,12 @@ Don't start the next phase until the current phase's tests pass.
 | **2** | API + worker + web: auth, draw, projects, runs, status, downloads, quota holds, reaper, expiry | integration + security tests pass |
 | **3** | diagrams 2–5 in 3 presets, SVG/PNG/PDF; field-only layers | diagram goldens; Chris's visual review |
 | **4** | **brief-guided analysis** (§17): brief + site in → rough board → tweak by chat, next question or sketch photo | §17.7 tests pass; one NJIT student uses it on a real studio brief (§16-33) |
-| **5** | v2, ordered by usage data: LiDAR heights, views, noise, demographics, landmarks, travel times, render-ready context | — |
+| **5** | v2, ordered by usage data: LiDAR heights, views, noise, demographics, landmarks, travel times, render-ready context; **area context** from places, traffic and population data, read through the brief (§18.1, §18.2) | — |
+| **6** | **phone flow** (§18.3): brief + site in from a phone, site analysis back | §18.4 tests pass |
 
-**Phase 1 exit (2026-11-11).** Unit and golden tests pass, and Chris has explained M1 and M7 back. The Rhino / AutoCAD sign-off is **pending**: a friend of Chris's is checking the golden site's files. Chris chose to start Phase 2 meanwhile, on a `phase-2` branch stacked on `phase-1`. Phase 1 merges when the sign-off arrives; anything it finds is fixed on `phase-1` first.
+**Phase 1 exit (2026-11-11).** Unit and golden tests pass, and Chris has explained M1 and M7 back. Chris chose to start Phase 2 before the Rhino / AutoCAD sign-off, on a `phase-2` branch stacked on `phase-1`. **Signed off 2026-11-20:** an architecture student ran the product and opened its files in AutoCAD (Rhino 8 was checked in the first student test, 2026-11-13). Phases 1, 2 and 3 so far merged to `main` the same day (PRs #1 to #3).
 
-**Phase 2 exit (2026-11-13).** Everything in its Delivers column is built and hosted, and Chris checked the hosted app end to end: sign-up, find a site, generate, download. In CI on PR #2, the integration suite passes (5 tests against the compose stack), and so do the database, API and security tests (292). Phase 2 merges after Phase 1, which still waits on its Rhino / AutoCAD sign-off.
+**Phase 2 exit (2026-11-13).** Everything in its Delivers column is built and hosted, and Chris checked the hosted app end to end: sign-up, find a site, generate, download. In CI on PR #2, the integration suite passes (5 tests against the compose stack), and so do the database, API and security tests (292). Phase 2 merged after Phase 1, on 2026-11-20.
 
 **Decision rule for heights.** Phase 1 reports the share of buildings with a measured height on the golden site. If it is under 50%, LiDAR-derived heights move into Phase 3.
 
@@ -828,6 +829,13 @@ Learning-first: Chris writes the parts where the system's guarantees live. The a
 | 49 | Solid–void: a skybridge or another part that floats above the ground is drawn as solid, though you can walk under it. Leave these out, or put them in their own group? | solid |
 | 50 | Sheet scales and pages: which scales does a studio print at, and on which paper? | the §5.7 ladder (ft: 1" = 100' to 800'; m: 1:1000 to 1:10 000), ARCH A to E. **Paper resolved 2026-11-19 (Chris):** no cap; a big area prints on ARCH E at the larger scale rather than on smaller paper at a smaller one. The scales are still open |
 | 51 | An area too long for an ARCH E sheet at the smallest scale (a 1 km² strip 10 km long) | the run fails with `write_failed` |
+| 52 | §18.1: Google Maps Platform (Places, Roads, traffic). Its terms forbid storing its content beyond short caches (place ids excepted), showing it off a Google map, and building datasets from it, so Google data can't go into a snapshot, a DXF / 3DM or a printed sheet. It also breaks T1 (results change over time), S8 (fetch URLs only from the pinned manifest) and the worker's no-internet rule (§7). Use it at all, and if so where? | not in exports or diagrams. Open data first: Overture places (CDLA-Permissive-2.0) for what's in the area, NJDOT counts for traffic (§7), Census ACS for population. Google, if used, only for a live map view in the web app, outside the snapshot, after reading the current terms |
+| 53 | §18.1: which population facts, at what geography (block group or tract), and how are they worded so a board describes an area, not the people in it? | ACS 5-year at block-group level: population, age, household size, income, tenure, commute mode, car ownership. Counts and shares only, each with its margin of error; never a label for a group |
+| 54 | §18.1: "metropolis" context: what does the student need beyond the analysis area: city-scale transit lines, distances to downtown / NJIT / Penn Station, the region's map? | a small locator inset on the sheet with transit lines and named anchors, from the snapshot; ask the first student |
+| 55 | §18.2: how much may the brief change the analysis: only weights and which diagrams lead (§17.3), or also which data is fetched and how a finding is worded? | weights, order and the draft findings' wording; the data and the diagrams stay the same for the same site (T1) |
+| 56 | §18.3: phone flow: a responsive web page (§16-32) or an installable web app (PWA, offline queue for a site visit with no signal)? Native apps? | responsive web page first; PWA if students hit no-signal sites; no native app |
+| 57 | §18.3: on a phone, which outputs come back: the board on screen only, or also the DXF / 3DM and PDF sheets to forward to a laptop? | the board on screen, plus a link to the same run's files on the desktop site; no CAD viewing on the phone |
+| 58 | §18.3: picking a site on a phone: type the address, use the phone's location, or tap the lot (§5.6)? | address search and tap the lot; location only to center the map, asked for once and never stored |
 
 ---
 
@@ -883,3 +891,47 @@ Everything on the board carries one tag: **data** (named source), **observed** (
 - Core and supporting limits hold; a removed influence is impossible.
 - One student's brief, photos and answers are never readable by another (S2).
 - Model output that fails the schema check changes nothing on the board (§16-31).
+
+---
+
+## 18. Area context and the phone flow (Phases 5 and 6)
+
+Added 2026-11-20 at Chris's direction, as ideas. Like §17, contracts and tables are written when each phase starts; until then the open questions (§16-52 to §16-58) hold the defaults.
+
+### 18.1 Richer area context
+
+What a student wants to know about the area beyond what the site base shows:
+
+| What | Example | Candidate sources | Notes |
+|---|---|---|---|
+| **What's around** | shops, schools, parks, churches, transit, vacant lots, by type and distance | Overture places; OSM; Google Places (§16-52) | a points layer by category, plus a walk-distance ring |
+| **Building details** | use, year built, stories, value class | MOD-IV (§7, S10 still applies), Overture buildings | partly built: M3 already reads these |
+| **Roads and traffic** | class, width, volume, peak direction | Overture, NJDOT counts (§7), Google traffic (§16-52) | live traffic is a moment, not a fact: if shown, it carries its date and time |
+| **Metropolitan context** | where the site sits in the city and region: transit lines, anchors, distances | GTFS (§7), Overture, TIGER | §16-54 |
+| **Who lives there** | population, age, households, income, tenure, how people get to work | Census ACS 5-year | area facts only, with margins of error (§16-53); never about a person |
+
+Every new source goes through §7: pinned in the snapshot manifest, licensed for export, credited (P1). A source that can't be pinned or exported (§16-52) can only feed a live view in the web app, marked as such, and never a file.
+
+### 18.2 Read through the project
+
+The brief (§17) decides how the area context is used, not just which diagrams are drawn. Examples: a library brief raises schools, transit and walk distance; a housing brief raises population, tenure and noise; a market brief raises what's around and foot traffic. Each emphasis is a §17.3 default weight with the site fact and the brief phrase behind it, so the student can see why and change it. How far the brief may reach is §16-55.
+
+### 18.3 Phone flow
+
+The use case: a student away from a desk thinks "I need to finish my site analysis", opens the site on their phone, puts in the brief, picks the site, and gets the analysis back.
+
+| Step | On the phone |
+|---|---|
+| **In** | paste the brief or upload a photo or PDF of it; find the site by address or tap the lot (§16-58) |
+| **Wait** | the run's progress (P5); the student can leave and come back |
+| **Out** | the rough board (§17.2) readable on a phone screen; the files wait on the desktop site (§16-57) |
+| **Tweak** | chat, answer the next question, or take a photo of a sketch (§17.6) |
+
+Same API, auth and quota as the desktop site: the phone flow is a set of screens, not a second backend. Form: §16-56.
+
+### 18.4 Tests that define "done" (Phase 6)
+
+- On a 390 px wide screen, a student can sign in, put in a brief, pick a site, start a run and read the board, with no sideways scrolling.
+- A run started on the phone shows up on the desktop site with the same files.
+- Location, if granted, centers the map and is never sent to the API or stored.
+- Every S-invariant holds on the phone screens as on the desktop ones (the same API routes, so the same security tests).
