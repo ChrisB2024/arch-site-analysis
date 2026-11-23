@@ -28,8 +28,9 @@ def golden() -> build.SiteModel:
     return build.build(layers.read(snap, site), unit="ft")
 
 
-def building(i: int, x: float, *, height=None, floors=None) -> Building:
-    return Building(f"b{i:03}", box(x, 0, x + 4, 4), height, floors, None, False, None, None, ())
+def building(i: int, x: float, *, height=None, floors=None, roof_z=None) -> Building:
+    footprint = box(x, 0, x + 4, 4)
+    return Building(f"b{i:03}", footprint, height, floors, None, False, None, None, (), roof_z)
 
 
 def parcel(i: int, x: float, cls: str, stories=None) -> Parcel:
@@ -85,6 +86,45 @@ def test_height_chain_in_order() -> None:
     assert got["b008"] == (12, "area_median")
     assert got["b009"] == (12, "area_median")
     assert model.stats["heights_estimated"] == 3
+
+
+def test_lidar_comes_first_measured_from_the_base() -> None:
+    # On the slope, a footprint from x = 10 to 14 has its lowest ground at 20 + 0.1 * 10.5.
+    base = 20 + 0.1 * 10.5
+    b = building(0, 10, height=40, floors=9, roof_z=base + 15)
+    model = build.build(layer_set([b], terrain=slope()), unit="m")
+    mass = model.buildings[0]
+    assert (mass.base_z, mass.height_m, mass.height_source) == (
+        pytest.approx(base),
+        pytest.approx(15),
+        "lidar",
+    )
+    assert not mass.estimated
+    assert model.stats["height_sources"] == {"lidar": 1}
+
+
+def test_a_lidar_roof_too_low_to_be_a_roof_falls_through() -> None:
+    base = 20 + 0.1 * 10.5
+    low = building(0, 10, height=12, roof_z=base + 1.5)  # e.g. ground points under trees
+    model = build.build(layer_set([low], terrain=slope()), unit="m")
+    assert (model.buildings[0].height_m, model.buildings[0].height_source) == (12, "measured")
+
+
+def test_without_terrain_a_roof_elevation_is_not_a_height() -> None:
+    b = building(0, 10, height=12, roof_z=35.0)
+    model = build.build(layer_set([b]), unit="m")
+    assert (model.buildings[0].height_m, model.buildings[0].height_source) == (12, "measured")
+
+
+def test_lidar_heights_count_as_measured_for_the_medians() -> None:
+    # Five LiDAR roofs 10 m above their bases; the sixth building has nothing.
+    def base(i):
+        return 20 + 0.1 * (i * 10 + 0.5)
+
+    roofs = [building(i, i * 10, roof_z=base(i) + 10) for i in range(5)]
+    model = build.build(layer_set([*roofs, building(5, 50)], terrain=slope()), unit="m")
+    got = {m.id: (m.height_m, m.height_source) for m in model.buildings}
+    assert got["b005"] == (pytest.approx(10), "area_median")
 
 
 def test_medians_need_enough_measured_buildings() -> None:

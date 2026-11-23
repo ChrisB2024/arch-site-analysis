@@ -26,6 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--name", required=True)
     build.add_argument("--version", required=True, dest="snapshot_version")
     build.add_argument("--margin", type=float, default=100, help="meters beyond the region")
+    build.add_argument(
+        "--lidar", type=Path, help="folder of the region's USGS point cloud tiles (.laz)"
+    )
 
     verify = snapshot_cmds.add_parser("verify", help="check every file against the manifest")
     verify.add_argument("snapshot", type=Path)
@@ -145,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
                 name=args.name,
                 version=args.snapshot_version,
                 margin_m=args.margin,
+                lidar_dir=args.lidar,
             )
         else:
             manifest = snapshot.verify(args.snapshot)

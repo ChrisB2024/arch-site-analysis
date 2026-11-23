@@ -57,6 +57,14 @@ SOURCES: dict[str, SourceSpec] = {
             url=USGS_TNM_API,
         ),
         SourceSpec(
+            id="usgs-3dep-lpc",
+            name="USGS 3D Elevation Program, lidar point cloud",
+            version=USGS_3DEP_PROJECT,
+            license="public domain",
+            attribution="U.S. Geological Survey, 3D Elevation Program",
+            url=USGS_TNM_API,
+        ),
+        SourceSpec(
             id="nj-modiv-parcels",
             name="NJ Parcels and MOD-IV Composite",
             version="",  # filled at build time from the layer's last edit date

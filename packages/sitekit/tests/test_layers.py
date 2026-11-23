@@ -167,6 +167,53 @@ def test_every_layer_with_data_is_credited(golden: layers.LayerSet) -> None:
     assert all(s.attribution and s.license and s.version for s in golden.sources)
 
 
+def with_lidar(tmp_path: Path, roofs: list[tuple[str, float]]) -> Path:
+    """A copy of the golden snapshot with a `lidar` layer holding `roofs` (spec §7)."""
+    from dataclasses import asdict
+
+    from sitekit.sources.registry import SOURCES
+    from sitekit.sources.snapshot import sha256
+
+    copy = tmp_path / "snapshot"
+    shutil.copytree(GOLDEN / "snapshot", copy)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE roofs (id VARCHAR, roof_z DOUBLE, points INTEGER)")
+    con.executemany("INSERT INTO roofs VALUES (?, ?, 100)", roofs)
+    con.execute(f"COPY roofs TO '{copy / 'lidar.parquet'}' (FORMAT parquet)")
+    manifest = json.loads((copy / "manifest.json").read_text())
+    manifest["layers"]["lidar"] = {
+        "file": "lidar.parquet",
+        "sha256": sha256(copy / "lidar.parquet"),
+        "bytes": (copy / "lidar.parquet").stat().st_size,
+        "source": "usgs-3dep-lpc",
+    }
+    manifest["sources"]["usgs-3dep-lpc"] = asdict(SOURCES["usgs-3dep-lpc"])
+    (copy / "manifest.json").write_text(json.dumps(manifest))
+    return copy
+
+
+def test_lidar_roofs_reach_their_buildings_and_are_credited(
+    tmp_path: Path, golden: layers.LayerSet
+) -> None:
+    a, b, c = (x.id for x in golden.buildings[:3])
+    _, site = golden_site()
+    snap = Snapshot.open(with_lidar(tmp_path, [(a, 31.5), (b, float("nan")), (c, 5_000.0)]))
+    ls = layers.read(snap, site)
+    roofs = {x.id: x.roof_z for x in ls.buildings}
+    assert roofs[a] == 31.5
+    assert roofs[b] is None and roofs[c] is None  # unreadable or implausible: unknown
+    assert sum(z is not None for z in roofs.values()) == 1
+    assert ls.sources[-1].id == "usgs-3dep-lpc"
+    assert ls.missing == ()
+
+
+def test_a_snapshot_without_lidar_has_no_roofs_and_misses_nothing(
+    golden: layers.LayerSet,
+) -> None:
+    assert all(x.roof_z is None for x in golden.buildings)
+    assert "lidar" not in golden.missing
+
+
 def test_site_outside_the_snapshot_is_refused() -> None:
     snap, _ = golden_site()
     jersey_city = box(-74.045, 40.715, -74.040, 40.719)  # in Hudson County, not in this snapshot
@@ -207,7 +254,7 @@ def test_bad_features_are_dropped_and_counted(tmp_path: Path, golden: layers.Lay
     con.executemany("INSERT INTO b VALUES (?, 1e9, -3, NULL, false, ' ', NULL, NULL, ?)", rows)
     con.execute(f"COPY b TO '{path}' (FORMAT parquet)")
     bbox = golden.frame.to_lonlat(golden.read_area).bounds
-    kept, dropped = layers._buildings(path, golden.frame, golden.boundary, bbox)
+    kept, dropped = layers._buildings(path, golden.frame, golden.boundary, bbox, {})
     assert [b.id for b in kept] == ["a-good"]
     assert dropped == 2  # bowtie and point; unreadable bytes never get near the site
     assert kept[0].height_m is None and kept[0].num_floors is None  # implausible → unknown
