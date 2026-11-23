@@ -69,6 +69,7 @@ class Building:
     subtype: str | None  # residential, commercial, civic, religious, …
     name: str | None
     source_datasets: tuple[str, ...]  # e.g. ("OpenStreetMap",)
+    roof_z: float | None = None  # LiDAR roof elevation, NAVD88 m (spec §7), if the snapshot has one
 
 
 @dataclass(frozen=True)
@@ -282,7 +283,30 @@ def split_by_level(line: LineString, rules: list[dict] | None) -> list[tuple[Lin
 POLYGONAL = ("Polygon", "MultiPolygon")
 
 
-def _buildings(path: Path, frame: Frame, boundary: Polygon, bbox) -> tuple[list, int]:
+ROOF_Z_RANGE_M = (-100.0, 1_000.0)  # NAVD88: below sea level by a little, never by more
+
+
+def _roofs(path: Path | None) -> dict[str, float]:
+    """LiDAR roof elevations by Overture id (spec §7). A snapshot without them gives none."""
+    if path is None:
+        return {}
+    con = duckdb.connect()
+    try:
+        con.execute("SET enable_progress_bar = false")
+        rows = con.execute("SELECT id, roof_z FROM read_parquet(?)", [str(path)]).fetchall()
+    finally:
+        con.close()
+    lo, hi = ROOF_Z_RANGE_M
+    return {
+        i: float(z)
+        for i, z in rows
+        if isinstance(i, str) and isinstance(z, float) and math.isfinite(z) and lo < z < hi
+    }
+
+
+def _buildings(
+    path: Path, frame: Frame, boundary: Polygon, bbox, roofs: dict[str, float]
+) -> tuple[list, int]:
     rows = _read_near(
         path,
         "id, height, num_floors, min_height, is_underground, subtype, name, source_datasets",
@@ -307,6 +331,7 @@ def _buildings(path: Path, frame: Frame, boundary: Polygon, bbox) -> tuple[list,
                 subtype=_text(r[5]),
                 name=_text(r[6]),
                 source_datasets=tuple(r[7] or ()),
+                roof_z=roofs.get(r[0]),
             )
         )
     return out, len(rows) - len(ok)
@@ -451,8 +476,9 @@ def read(snapshot: Snapshot, site: Site) -> LayerSet:
 
     layers: dict[str, list] = {}
     dropped: dict[str, int] = {}
+    roofs = _roofs(snapshot.file("lidar"))  # optional: without it, heights use the rest of §7
     readers = {
-        "buildings": lambda p: _buildings(p, frame, boundary, bbox),
+        "buildings": lambda p: _buildings(p, frame, boundary, bbox, roofs),
         "roads": lambda p: _roads(p, frame, area, bbox),
         "parcels": lambda p: _parcels(p, frame, boundary, bbox),
     }
@@ -471,6 +497,8 @@ def read(snapshot: Snapshot, site: Site) -> LayerSet:
         missing.append("dem")
 
     present = [n for n in ("buildings", "roads", "parcels", "dem") if n not in missing]
+    if any(b.roof_z is not None for b in layers["buildings"]):
+        present.append("lidar")  # credited only when a building here uses it (P1)
     return LayerSet(
         frame=frame,
         boundary=boundary,

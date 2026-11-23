@@ -21,7 +21,7 @@ from pathlib import Path
 from shapely.geometry import Polygon, shape
 
 from sitekit.crs import NEWARK_UTM, WGS84, reproject, transformer
-from sitekit.sources import counties, nj_parcels, overture, usgs_3dep
+from sitekit.sources import counties, nj_parcels, overture, usgs_3dep, usgs_lidar
 from sitekit.sources.overture import Bbox
 from sitekit.sources.registry import SOURCES
 
@@ -68,8 +68,19 @@ def _source(source_id: str, *, version: str | None = None, upstream: list[str] =
 
 
 def build(
-    region_path: Path, out_dir: Path, *, name: str, version: str, margin_m: float = 100
+    region_path: Path,
+    out_dir: Path,
+    *,
+    name: str,
+    version: str,
+    margin_m: float = 100,
+    lidar_dir: Path | None = None,
 ) -> dict:
+    """Extract every source for a region into a new snapshot.
+
+    `lidar_dir` holds the region's point cloud tiles (§7, §16-59). Without it the snapshot
+    has no `lidar` layer, and heights come from the rest of the chain.
+    """
     if out_dir.exists() and any(out_dir.iterdir()):
         raise SnapshotError(f"{out_dir} is not empty: snapshots are immutable, use a new directory")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -82,6 +93,21 @@ def build(
         "dem": usgs_3dep.extract(bbox, out_dir / "dem.tif"),
         "coverage": counties.extract(out_dir / "coverage.geojson"),
     }
+    files = {
+        "buildings": "buildings.parquet",
+        "roads": "roads.parquet",
+        "parcels": "parcels.parquet",
+        "dem": "dem.tif",
+        "coverage": "coverage.geojson",
+    }
+    if lidar_dir is not None:
+        try:
+            info["lidar"] = usgs_lidar.extract(
+                bbox, out_dir / "buildings.parquet", lidar_dir, out_dir / "lidar.parquet"
+            )
+        except usgs_lidar.LidarError as error:
+            raise SnapshotError(f"lidar: {error}") from error
+        files["lidar"] = "lidar.parquet"
     sources = {
         "overture-buildings": _source(
             "overture-buildings", upstream=info["buildings"]["source_datasets"]
@@ -91,6 +117,7 @@ def build(
         ),
         "nj-modiv-parcels": _source("nj-modiv-parcels", version=nj_parcels.layer_version()),
         "usgs-3dep-1m": _source("usgs-3dep-1m"),
+        **({"usgs-3dep-lpc": _source("usgs-3dep-lpc")} if "lidar" in files else {}),
         "tiger-counties": _source("tiger-counties", version=info["coverage"].pop("version")),
     }
     layer_sources = {
@@ -99,13 +126,7 @@ def build(
         "parcels": "nj-modiv-parcels",
         "dem": "usgs-3dep-1m",
         "coverage": "tiger-counties",
-    }
-    files = {
-        "buildings": "buildings.parquet",
-        "roads": "roads.parquet",
-        "parcels": "parcels.parquet",
-        "dem": "dem.tif",
-        "coverage": "coverage.geojson",
+        "lidar": "usgs-3dep-lpc",
     }
     manifest = {
         "format": FORMAT,

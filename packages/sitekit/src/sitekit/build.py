@@ -25,6 +25,8 @@ from shapely.geometry import Polygon
 from sitekit.crs import Frame
 from sitekit.layers import (
     GRID_M,
+    MAX_HEIGHT_M,
+    Building,
     LayerSet,
     Lineal,
     Parcel,
@@ -41,6 +43,7 @@ from sitekit.sources.snapshot import SourceRef
 FLOOR_HEIGHT_M = 3.2
 FALLBACK_HEIGHT_M = 6.0
 MIN_MEDIAN_SAMPLES = 5  # a median of fewer measured buildings isn't trusted
+MIN_LIDAR_HEIGHT_M = 2.0  # a LiDAR roof lower than this above the base isn't a roof (§16-60)
 ESTIMATED = frozenset({"class_median", "area_median", "fallback"})
 
 ROAD_WIDTH_M = {  # curb to curb, by Overture road class. Classes not listed get no surface.
@@ -73,7 +76,7 @@ class Mass:
     footprint: Polygonal
     base_z: float  # lowest ground under the footprint, NAVD88 m (0 without terrain)
     height_m: float
-    height_source: str  # measured | floors | class_median | area_median | fallback
+    height_source: str  # lidar | measured | floors | class_median | area_median | fallback
     name: str | None
     subtype: str | None
 
@@ -301,15 +304,27 @@ def trace(z: np.ndarray, level: float) -> np.ndarray:
 # --- build steps --------------------------------------------------------------------------
 
 
-def _heights(layers: LayerSet) -> list[tuple[float, str]]:
+def _lidar_height(b: Building, base: float | None) -> float | None:
+    """The LiDAR roof's height above the base, or None when it isn't a usable roof.
+
+    Needs terrain: without a base, a roof elevation can't become a height.
+    """
+    if b.roof_z is None or base is None:
+        return None
+    height = round(b.roof_z - base, 3)
+    return height if MIN_LIDAR_HEIGHT_M <= height <= MAX_HEIGHT_M else None
+
+
+def _heights(layers: LayerSet, bases: list[float | None]) -> list[tuple[float, str]]:
     """The height chain (spec §7), one (height, source) per building, in order.
 
-    1. measured: Overture `height`
-    2. floors: Overture floors, else the parcel's MOD-IV stories, times FLOOR_HEIGHT_M
-    3. class_median: median measured height of the site's buildings in the same MOD-IV
-       property class, if at least MIN_MEDIAN_SAMPLES have one
-    4. area_median: median of all the site's measured buildings, same minimum
-    5. fallback: FALLBACK_HEIGHT_M
+    1. lidar: the snapshot's LiDAR roof elevation minus the building's base
+    2. measured: Overture `height`
+    3. floors: Overture floors, else the parcel's MOD-IV stories, times FLOOR_HEIGHT_M
+    4. class_median: median measured (lidar or Overture) height of the site's buildings in
+       the same MOD-IV property class, if at least MIN_MEDIAN_SAMPLES have one
+    5. area_median: median of all the site's measured buildings, same minimum
+    6. fallback: FALLBACK_HEIGHT_M
     """
     tree = shapely.STRtree([p.outline for p in layers.parcels]) if layers.parcels else None
     parcel_of: list[Parcel | None] = []
@@ -317,18 +332,27 @@ def _heights(layers: LayerSet) -> list[tuple[float, str]]:
         hits = tree.query(b.footprint.representative_point(), predicate="within") if tree else []
         parcel_of.append(layers.parcels[min(hits)] if len(hits) else None)
 
+    first: list[tuple[float, str] | None] = []  # a measured height, if the building has one
+    for b, base in zip(layers.buildings, bases, strict=True):
+        if (lidar := _lidar_height(b, base)) is not None:
+            first.append((lidar, "lidar"))
+        elif b.height_m is not None:
+            first.append((b.height_m, "measured"))
+        else:
+            first.append(None)
+
     by_class: dict[str | None, list[float]] = defaultdict(list)
-    for b, parcel in zip(layers.buildings, parcel_of, strict=True):
-        if b.height_m is not None:
-            by_class[parcel.prop_class if parcel else None].append(b.height_m)
+    for got, parcel in zip(first, parcel_of, strict=True):
+        if got is not None:
+            by_class[parcel.prop_class if parcel else None].append(got[0])
     measured = [h for hs in by_class.values() for h in hs]
 
     out = []
-    for b, parcel in zip(layers.buildings, parcel_of, strict=True):
+    for b, got, parcel in zip(layers.buildings, first, parcel_of, strict=True):
         cls = parcel.prop_class if parcel else None
         floors = b.num_floors or (parcel.stories if parcel else None)
-        if b.height_m is not None:
-            out.append((b.height_m, "measured"))
+        if got is not None:
+            out.append(got)
         elif floors:
             out.append((round(floors * FLOOR_HEIGHT_M, 3), "floors"))
         elif cls is not None and len(by_class[cls]) >= MIN_MEDIAN_SAMPLES:
@@ -341,13 +365,23 @@ def _heights(layers: LayerSet) -> list[tuple[float, str]]:
 
 
 def _massing(layers: LayerSet) -> tuple[list[Mass], int]:
+    # The base comes from the clipped footprint, so a building the boundary cuts keeps its
+    # true roof elevation: its LiDAR height is measured from the ground it stands on here.
+    bases = [
+        _base_z(layers.terrain, b.footprint) if layers.terrain else None for b in layers.buildings
+    ]
     masses, underground = [], 0
-    for b, (height, source) in zip(layers.buildings, _heights(layers), strict=True):
+    for b, base, (height, source) in zip(
+        layers.buildings, bases, _heights(layers, bases), strict=True
+    ):
         if b.is_underground:
             underground += 1
             continue
-        base = _base_z(layers.terrain, b.footprint) if layers.terrain else 0.0
-        masses.append(Mass(b.id, b.footprint, base, height, source, b.name, b.subtype))
+        masses.append(
+            Mass(
+                b.id, b.footprint, 0.0 if base is None else base, height, source, b.name, b.subtype
+            )
+        )
     return masses, underground
 
 
